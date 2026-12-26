@@ -1,0 +1,267 @@
+# GX6 Turbo
+
+**Run a bigger LLM on the GPU you already own — as fast as physics allows.**
+
+Created by GeniusX6 (Adhip Pandey).
+
+GX6 Turbo is a small Linux layer (Python, standard library only) that sits
+between you and your local inference engine (llama.cpp / Ollama). It profiles
+your hardware, picks the best strategy for a model, prints the exact commands
+to run it, routes easy jobs away from the big model, simulates MoE expert
+caching, and benchmarks your endpoint so you can verify every claim yourself.
+
+It was built for a dual RTX 3050 (6GB + 8GB) PC with 32GB RAM, but it works
+for any single- or dual-GPU Linux machine with RAM and an SSD.
+
+## The honest physics
+
+```
+tokens/sec  ≈  memory bandwidth  ÷  bytes read per token
+```
+
+A language model answers by reading its own weights, word by word. Your GPU's
+memory bandwidth is the ceiling. **No software creates bandwidth**, and no
+software runs a data-centre-size frontier model fast on a low-end card.
+Splitting a model into smaller chunks does not change this by itself — chunk
+size is baked in when a model is trained.
+
+What software *can* do is reduce the bytes read per token and avoid reading
+them at all when it doesn't need to:
+
+1. **Read less brain per word**
+   - *Quantization* squeezes each weight into fewer bits (Q4, Q3, …).
+   - *MoE (Mixture of Experts) models* are split into expert sections; only a
+     few sections wake up per token. A 30B MoE model with 3.3B active
+     parameters reads roughly a tenth of the bytes per token of a dense 30B.
+   - *Expert offloading*: keep the full model in system RAM (the warehouse),
+     keep attention and the most-used ("hot") experts in VRAM (the cache),
+     stream cold experts over PCIe only when needed.
+2. **Guess words ahead** — *speculative decoding*: a tiny draft model guesses
+   the next tokens, the big model verifies them in one batch. Same output
+   distribution, often 1.2–2.5× faster depending on how predictable the text
+   is and the draft acceptance rate.
+3. **Don't wake the big brain for easy jobs** — instant shortcuts for obvious
+   commands, a fast small model for routine chat, and a response cache. The
+   cheapest token is the one you never generate.
+4. **Overlap work** — parallel tool calls and streaming answers, so waiting
+   time is spent working, not idling.
+
+### Why this works: the DGX Spark lesson
+
+NVIDIA's DGX Spark is a desktop box with 128GB of memory shared between CPU
+and GPU, but only 273 GB/s of memory bandwidth — barely faster than one
+RTX 3050 (224 GB/s for the 8GB variant). Published measurements show the
+pattern clearly:
+
+- gpt-oss-120b (MoE) generates at roughly **41–59 tokens/sec** on DGX Spark.
+- Llama 3.1 70B (dense) generates at roughly **2.7 tokens/sec** on the same box.
+
+Same machine, wildly different speed. The lesson: **big memory plus expert
+chunks beats raw GPU power.** GX6 Turbo applies the same thinking to hardware
+people already own — RAM as the warehouse, VRAM as the hot cache, SSD for
+cold storage. Sources:
+[DGX Spark specs and benchmarks](https://neoxis.ai/blog/nvidia-dgx-spark/) ·
+[DGX Spark local LLM guide](https://freakyjolly.com/nvidia-dgx-spark-for-local-ai/) ·
+[DGX Spark review](https://dirtystatic.com/articles/nvidia-dgx-spark-review/)
+
+## What v1 does
+
+| Command | What it does |
+|---|---|
+| `gx6-turbo profile` | Detect GPUs / VRAM / RAM / CPU, compute your bandwidth budget |
+| `gx6-turbo plan --model qwen3:30b-a3b` | Pick a strategy (fits-one-GPU / split-both-GPUs / MoE-expert-offload / layer-streaming / does-not-fit), estimate speed, print exact llama.cpp + Ollama commands |
+| `gx6-turbo experts` | Simulate an LRU hot-expert cache in VRAM: hit rate, bytes/token, estimated tok/s ceiling |
+| `gx6-turbo route "how is my GPU"` | Classify a request: instant shortcut / fast model / big model |
+| `gx6-turbo bench` | Benchmark an Ollama endpoint (time-to-first-token, tok/s) |
+| `gx6-turbo explain` | The whole idea in simple English |
+
+All speed numbers the tool prints are **estimates** from the physics formula
+above, with a 75% efficiency factor and clearly-labelled fudge factors where
+real behaviour is hard to model (e.g. MoE offload). Always measure with
+`gx6-turbo bench` on your own machine.
+
+## Example: dual RTX 3050 (6GB + 8GB), 32GB RAM
+
+Estimates from `gx6-turbo plan --reference` (Q4_K_M, speculative decoding on
+where a draft model exists). Note the 6GB RTX 3050 has a narrower memory bus
+(168 GB/s) than the 8GB variant (224 GB/s) — the tool accounts for this.
+
+| Model | Strategy | Model size | Read/token | Est. tok/s |
+|---|---|---|---|---|
+| Qwen2.5 14B dense | split both GPUs | 8.8 GB | 8.82 GB | ~25 |
+| Qwen3 30B-A3B MoE | expert offload to RAM | 18.3 GB | 1.98 GB | ~39 |
+| Qwen3 30B-A3B MoE (Q3) | expert offload to RAM | 14.6 GB | 1.58 GB | ~49 |
+| gpt-oss 20B MoE | expert offload to RAM | 12.5 GB | 2.16 GB | ~24 |
+| Llama 3.1 70B dense | does not fit | 42.4 GB | 42.36 GB | — |
+
+Expert-cache simulation for the 30B-A3B shape (128 experts, 8 active,
+6GB VRAM cache, synthetic skewed routing): **77.5% cache hit rate**,
+~0.68 GB/token read from VRAM + ~0.20 GB/token streamed from RAM,
+~38 tok/s estimated ceiling. This is a simulation with assumed routing
+skew, not a measurement — your mileage will vary by model and workload.
+
+Key point: splitting a model across two GPUs lets it **fit** — layer-split is
+a pipeline, so bandwidth does **not** add up. One fast 16GB card will beat
+two slow cards passing data to each other.
+
+## Hardware tiers
+
+- **One GPU (6–8GB) + 16GB RAM:** 7–14B dense models split with RAM, or a
+  20–30B MoE with experts in RAM. Expect usable chat speed.
+- **One GPU (12–16GB) + 32GB RAM:** 14B dense comfortably on-card; 30B-class
+  MoE fast with expert offload.
+- **Two small GPUs (e.g. 6GB + 8GB) + 32GB RAM:** the reference setup above.
+  Splitting helps models fit; MoE offload is where the speed is.
+- **Any GPU + 64GB+ RAM:** bigger MoE models (60B+ total) become practical,
+  because the warehouse is bigger. Active bytes per token still rule speed.
+
+RAM matters as much as the GPU for MoE: the full model has to live somewhere,
+and an SSD is far too slow to stream experts from per token.
+
+## Quickstart
+
+```sh
+git clone https://github.com/Geniusx6techtips/gx6-turbo.git
+cd gx6-turbo
+bash install.sh            # user-space install, no sudo, deletes nothing
+gx6-turbo explain
+gx6-turbo profile
+gx6-turbo plan --model qwen3:30b-a3b
+```
+
+Requires Python 3.10+. No third-party dependencies. You also need an
+inference engine to actually run models — [llama.cpp](https://github.com/ggml-org/llama.cpp)
+or [Ollama](https://ollama.com) — GX6 Turbo prints the commands for both.
+
+Example plan output:
+
+```
+Model: Qwen3 30B-A3B (MoE)  (30.5B total, 3.3B active/token)  quant=q4_k_m
+Hardware: [('NVIDIA GeForce RTX 3050', 6.0), ('NVIDIA GeForce RTX 3050', 8.0)] RAM 32.0GB
+Strategy : MoE-expert-offload
+Verdict  : MoE: only a few expert sections wake per token. Keep attention +
+           hot experts in VRAM, cold experts in RAM (--cpu-moe). Big brain,
+           small active bytes per token.
+Model    : 18.3 GB on disk/VRAM, ~1.98 GB read per token
+Est speed: ~39 tokens/sec (rough estimate, warm; measure with `gx6-turbo bench`)
+```
+
+## Flags used
+
+Verified against current llama.cpp / Ollama documentation (December 2026).
+llama.cpp changes flags often — always check `llama-server --help` on your
+build.
+
+- llama.cpp: `--n-gpu-layers`, `--split-mode layer`, `--tensor-split`
+  (proportions per GPU), `--flash-attn on`, `--cache-type-k/v q8_0` (roughly
+  halves KV-cache memory vs f16; quantized V cache requires flash attention),
+  `--cpu-moe` / `--n-cpu-moe N` (keep MoE expert weights in system RAM),
+  `-md` draft model + `--spec-type draft-simple --spec-draft-n-max 3 -ngld all`
+  (speculative decoding; the old `--draft-max` family was removed in 2026).
+- Ollama: `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`,
+  `OLLAMA_KEEP_ALIVE=-1` (keep the model loaded; negative = until stopped or
+  evicted).
+
+## Honest limits
+
+- A frontier-size model will not run fast on low-end hardware. Period.
+  The realistic target is a 30B-class MoE feeling quick, with routine jobs
+  feeling instant because they never touch the big model.
+- Estimates are estimates. Engine version, drivers, context length, prompt
+  shape and thermals all move real numbers. Benchmark before you believe.
+- Lower quantization (Q3, Q2) buys speed and fit at some quality cost.
+  Test answer quality, don't just chase tok/s.
+- Speculative decoding needs a draft model with the same tokenizer/vocabulary
+  as the target, and its gain depends on acceptance rate.
+- Expert-cache numbers in v1 come from a simulator with synthetic routing,
+  not from instrumenting a real engine. Real integration is v2 (below).
+
+## Roadmap: v1 → v4
+
+### v1 — Planner, router, simulator, benchmark *(now, this release)*
+- **What:** hardware profiler, strategy engine with exact llama.cpp/Ollama
+  commands, request router + response cache, MoE hot-expert cache simulator,
+  Ollama benchmark harness, simple-English explainer. 15 unit tests.
+- **Why:** prove the maths and the strategy choices before touching anyone's
+  engine. Every number is labelled estimate vs measurement.
+- **Status:** released. Speeds are physics estimates, not yet validated
+  against a published real-hardware benchmark suite.
+
+### v2 — Auto-tuner and real expert-cache integration
+- **What:** one-click installer; an auto-tuner that tries quant / context /
+  split / `--n-cpu-moe` combinations on *your* machine and keeps the fastest
+  measured config; integration with llama.cpp's MoE expert-cache options so
+  the hot-expert cache is real, not simulated; published benchmark results
+  from the reference dual-3050 PC.
+- **Why:** estimates get you to the right neighbourhood; measured tuning gets
+  you the last 20–50%.
+- **Status:** planned.
+
+### v3 — Agent harness integration (Hermes) + voice
+- **What:** plug the tuned model into an agent harness (e.g. Hermes Agent) as
+  the frontline worker: memory, skills, scheduled jobs, computer/server
+  maintenance tools with approval gates and audit logs; wake-word voice in
+  and out with barge-in (interrupt while it speaks).
+- **Why:** speed alone isn't an assistant. The harness is the body and hands;
+  Turbo is the legs. Routine jobs stay instant via the v1 router.
+- **Status:** planned. Safety rule carried over: read-only checks run freely;
+  destructive actions need explicit human approval.
+
+### v4 — Prediction and community profiles
+- **What:** expert prefetch predictor (guess which experts the next tokens
+  need, load them before they're asked for); EAGLE/MTP draft heads where
+  models provide them; community-submitted hardware/model profiles so the
+  planner's estimates are calibrated by real measurements from many machines.
+- **Why:** hiding PCIe latency behind prediction is the next real speedup
+  once caching is in place; shared profiles make estimates honest everywhere.
+- **Status:** planned / research.
+
+## FAQ
+
+**Can this run a frontier cloud model on my gaming GPU?**
+No. Those are data-centre-scale systems. This runs open models in the
+7B–30B+ class (bigger with more RAM) as fast as your memory bandwidth allows.
+
+**I have one GPU. Does this help me?**
+Yes — MoE expert offload, quantization choice, speculative decoding, routing
+and caching all apply to a single card. Two GPUs mainly help models fit.
+
+**Why is RAM so important?**
+For MoE models the full weights live in RAM and only active experts cross
+into VRAM. More/faster RAM = bigger models and less streaming pain.
+
+**Why not just split any big model into smaller chunks?**
+Chunk (expert) structure is created during training. Re-slicing a trained
+dense model doesn't make parts of it skippable. The equivalent levers are:
+use an MoE model, quantize harder, wake fewer experts (top-k), or prune.
+
+**Are the tok/s numbers real?**
+They are physics estimates with stated assumptions. Run `gx6-turbo bench`
+against your own endpoint for real numbers. v2 will publish measured
+reference-hardware results.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Built by GeniusX6.
+
+## Measured on Adhip's dual RTX 3050 (26 Dec 2026)
+
+Same prompts, warm, median of 3, think off, Ollama (flash-attn on,
+KV q8_0), expert offload automatic (2% CPU / 98% GPU split reported):
+
+| Model | Hard tok/s | Chat tok/s | Tool-JSON | Notes |
+|---|---|---|---|---|
+| Qwen2.5 14B dense Q4 (old) | 19.8 | 20.0 | correct, 0.56s | baseline |
+| 14B + speculative draft 0.5B | 18.8 | 19.0 | correct | slower — dual-GPU split eats the gain |
+| 14B + speculative draft 1.5B | 15.7 | 15.9 | correct | slower still |
+| gpt-oss:20b MoE (think=low) | 31.7 | 31.8 | correct | removed per owner instruction |
+| Qwen3-30B-A3B thinking Q4 | 37.1 | 37.5 | FAIL — reasoning leaked instead of JSON | removed |
+| **Qwen3-30B-A3B-Instruct-2507 Q4_K_M (kept)** | **37.5** | **38.1** | **correct, 0.30s** | fluent direct answers |
+| Qwen3-30B-A3B-Instruct IQ3_M | 39.8 | 40.9 | correct | only +6% vs Q4, quality lower — removed, Q4 kept |
+
+Turbo predicted ~44 tok/s ceiling Q4 / ~56 Q3; measured 37.5 / 39.8.
+Ceiling assumed hot-expert VRAM caching Ollama does not do; real
+expert traffic crosses PCIe/RAM. Top-k expert reduction (8→4 active)
+is not exposed by Ollama/llama.cpp for Qwen3 MoE without a fork and
+would cut quality — not used. Hermes Agent task (write+run script)
+end-to-end: 33s on the kept model at 64k context.
