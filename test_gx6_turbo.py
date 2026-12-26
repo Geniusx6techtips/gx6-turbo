@@ -3,7 +3,9 @@ from gx6_turbo import (GPU, Hardware, reference_hardware, parse_nvidia_smi,
                        parse_model_spec, plan_model, tensor_split_ratio,
                        classify_request, ResponseCache,
                        simulate_expert_cache, bench_endpoint,
-                       model_size_gb, speed_ceiling_tok_s, quant_bytes)
+                       model_size_gb, speed_ceiling_tok_s, quant_bytes,
+                       detect_os, is_windows, nvidia_smi_candidates,
+                       parse_powershell_ram_bytes)
 
 HW = reference_hardware()  # RTX 3050 6GB + 8GB, 32GB RAM
 
@@ -111,6 +113,59 @@ class TestBench(unittest.TestCase):
         r = bench_endpoint("http://127.0.0.1:11434", "qwen2.5:14b", mock=True)
         self.assertEqual(len(r["runs"]), 3)
         self.assertGreater(r["avg_tok_s"], 0)
+
+
+class TestWindows(unittest.TestCase):
+    """Windows support (v1.1) — mocked, runs on Linux CI."""
+
+    def test_os_detection(self):
+        self.assertEqual(detect_os("Windows"), "windows")
+        self.assertEqual(detect_os("win32"), "windows")
+        self.assertEqual(detect_os("Linux"), "linux")
+        self.assertTrue(is_windows("Windows"))
+        self.assertFalse(is_windows("Linux"))
+
+    def test_nvidia_smi_candidates_windows(self):
+        cands = nvidia_smi_candidates("windows")
+        self.assertIn(r"C:\Windows\System32\nvidia-smi.exe", cands)
+        self.assertIn("nvidia-smi.exe", cands)
+        self.assertEqual(nvidia_smi_candidates("linux"), ["nvidia-smi"])
+
+    def test_powershell_ram_parse(self):
+        # 32 GiB in bytes, as Get-CimInstance prints it.
+        self.assertEqual(parse_powershell_ram_bytes("34359738368\r\n"), 32.0)
+        self.assertEqual(parse_powershell_ram_bytes(""), 0.0)
+        self.assertEqual(parse_powershell_ram_bytes("no numbers here"), 0.0)
+
+    def test_windows_plan_commands(self):
+        plan = plan_model(parse_model_spec("qwen3:30b-a3b"), HW,
+                          os_name="windows")
+        llama = plan.commands[0]
+        self.assertIn("llama-server.exe", llama)
+        self.assertIn(r".\models\Qwen3-30B-A3B-Q4_K_M.gguf", llama)
+        self.assertIn(r".\models\Qwen3-0.6B-Q4_K_M.gguf", llama)
+        self.assertIn("--cpu-moe", llama)  # flags identical to Linux
+        self.assertIn("--tensor-split 0.43,0.57", llama)
+        joined = "\n".join(plan.commands)
+        self.assertIn('$env:OLLAMA_FLASH_ATTENTION="1"', joined)
+        self.assertIn('$env:OLLAMA_KEEP_ALIVE="-1"; ollama serve', joined)
+        self.assertIn("ollama run qwen3:30b-a3b", joined)
+        self.assertNotIn("OLLAMA_FLASH_ATTENTION=1 OLLAMA", joined)
+        self.assertTrue(any("PowerShell" in n for n in plan.notes))
+
+    def test_linux_plan_unchanged(self):
+        plan = plan_model(parse_model_spec("qwen3:30b-a3b"), HW,
+                          os_name="linux")
+        self.assertIn("llama-server -m Qwen3-30B-A3B-Q4_K_M.gguf",
+                      plan.commands[0])
+        self.assertNotIn(".exe", plan.commands[0])
+        self.assertIn("OLLAMA_FLASH_ATTENTION=1", plan.commands[1])
+
+    def test_windows_hardware_os_propagates(self):
+        hw = reference_hardware("windows")
+        self.assertEqual(hw.os_name, "windows")
+        plan = plan_model(parse_model_spec("qwen2.5:14b"), hw)
+        self.assertIn("llama-server.exe", plan.commands[0])
 
 
 if __name__ == "__main__":

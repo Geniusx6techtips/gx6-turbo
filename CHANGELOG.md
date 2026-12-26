@@ -3,6 +3,31 @@
 All notable changes to GX6 Turbo. Speeds quoted are estimates unless marked
 "measured".
 
+## v1.1.0 — 2026-12-26
+
+Windows support. Created by GeniusX6 (Adhip Pandey).
+
+### Added
+- Cross-platform core: OS detection; Windows GPU profiling via
+  `nvidia-smi.exe` (System32 / legacy NVSMI paths, PATH not required);
+  Windows RAM via `GlobalMemoryStatusEx` (ctypes, stdlib only) with a
+  PowerShell CIM fallback; Windows CPU name.
+- Windows command generation: `llama-server.exe` with `.\models\*.gguf`
+  paths (llama.cpp flags identical to Linux) and PowerShell
+  `$env:OLLAMA_...` variables, with tray-app/model-folder notes.
+  `gx6-turbo plan|profile --os windows|linux|auto` prints commands for
+  either platform from either machine.
+- `install.ps1`: PowerShell installer, user-space only
+  (`%LOCALAPPDATA%\GX6\Turbo`), no admin, adds a `gx6-turbo.cmd` shim and
+  the user PATH entry.
+- 6 Windows unit tests (mocked OS detection, nvidia-smi candidates,
+  PowerShell RAM parsing, Windows/Linux plan commands) — 21 tests total,
+  all passing on Linux.
+
+### Honest limits of v1.1
+- Windows support is unit-tested but **not yet measured on real Windows
+  hardware**. Please report issues with `gx6-turbo profile` output.
+
 ## v1.0.0 — 2026-12-26
 
 First public release: the planner/router/simulator layer.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-GX6 Turbo — a Linux software layer that helps low-end GPU(s) run a bigger
-LLM as fast as possible.
+GX6 Turbo — a Linux and Windows software layer that helps low-end GPU(s)
+run a bigger LLM as fast as possible.
 
 Honest physics first:
     tokens/sec  ≈  memory bandwidth  ÷  bytes read per token
@@ -24,10 +24,12 @@ Stdlib only. No heavy dependencies.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import hashlib
 import json
 import math
 import os
+import platform
 import random
 import re
 import subprocess
@@ -100,12 +102,37 @@ class GPU:
         return 250.0  # unknown low-end card guess
 
 
+def detect_os(os_name: str | None = None) -> str:
+    """Normalise OS name to 'windows', 'linux', or the lowercased value."""
+    name = (os_name or platform.system() or sys.platform).lower()
+    if name.startswith(("win", "cygwin", "msys")):
+        return "windows"
+    if name.startswith("linux"):
+        return "linux"
+    return name
+
+
+def is_windows(os_name: str | None = None) -> bool:
+    return detect_os(os_name) == "windows"
+
+
+def nvidia_smi_candidates(os_name: str | None = None) -> list[str]:
+    """Where to look for nvidia-smi. Windows drivers install it in
+    System32 (newer) or the legacy NVSMI folder; it may not be on PATH."""
+    if is_windows(os_name):
+        return [r"C:\Windows\System32\nvidia-smi.exe",
+                r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+                "nvidia-smi.exe", "nvidia-smi"]
+    return ["nvidia-smi"]
+
+
 @dataclass
 class Hardware:
     gpus: list[GPU] = field(default_factory=list)
     ram_gb: float = 0.0
     cpu_cores: int = 0
     cpu_name: str = ""
+    os_name: str = ""
 
     @property
     def total_vram_gb(self) -> float:
@@ -149,42 +176,102 @@ def parse_nvidia_smi(csv_text: str) -> list[GPU]:
     return gpus
 
 
-def profile_hardware() -> Hardware:
-    hw = Hardware(cpu_cores=os.cpu_count() or 0)
+def parse_powershell_ram_bytes(text: str) -> float:
+    """Parse TotalPhysicalMemory bytes from PowerShell/CIM output -> GB."""
+    for token in re.findall(r"\d{6,}", text or ""):
+        return round(int(token) / 1024 ** 3, 1)
+    return 0.0
+
+
+def windows_ram_gb() -> float:
+    """Total physical RAM on Windows, stdlib only.
+
+    Primary: GlobalMemoryStatusEx via ctypes. Fallback: PowerShell CIM
+    (Win32_ComputerSystem.TotalPhysicalMemory). wmic is deprecated/removed
+    on newer Windows, so it is not used."""
+    try:
+        class _MemStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong),
+                        ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong),
+                        ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong),
+                        ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong),
+                        ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = _MemStatus()
+        status.dwLength = ctypes.sizeof(_MemStatus)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+            return round(status.ullTotalPhys / 1024 ** 3, 1)
+    except (AttributeError, OSError, ValueError):
+        pass
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=10)
+            ["powershell.exe", "-NoProfile", "-Command",
+             "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"],
+            capture_output=True, text=True, timeout=15)
         if out.returncode == 0:
-            hw.gpus = parse_nvidia_smi(out.stdout)
+            return parse_powershell_ram_bytes(out.stdout)
     except (FileNotFoundError, subprocess.TimeoutExpired):
         pass
+    return 0.0
+
+
+def detect_ram_gb(os_name: str | None = None) -> float:
+    if is_windows(os_name):
+        return windows_ram_gb()
     try:
         with open("/proc/meminfo") as fh:
             for line in fh:
                 if line.startswith("MemTotal:"):
-                    hw.ram_gb = round(int(line.split()[1]) / 1024 / 1024, 1)
-                    break
+                    return round(int(line.split()[1]) / 1024 / 1024, 1)
     except OSError:
         pass
+    return 0.0
+
+
+def detect_cpu_name(os_name: str | None = None) -> str:
+    if is_windows(os_name):
+        return (platform.processor()
+                or os.environ.get("PROCESSOR_IDENTIFIER", "")).strip()
     try:
         with open("/proc/cpuinfo") as fh:
             for line in fh:
                 if line.startswith("model name"):
-                    hw.cpu_name = line.split(":", 1)[1].strip()
-                    break
+                    return line.split(":", 1)[1].strip()
     except OSError:
         pass
+    return platform.processor().strip()
+
+
+def profile_hardware(os_name: str | None = None) -> Hardware:
+    detected = detect_os(os_name)
+    hw = Hardware(cpu_cores=os.cpu_count() or 0, os_name=detected)
+    for candidate in nvidia_smi_candidates(detected):
+        try:
+            out = subprocess.run(
+                [candidate, "--query-gpu=name,memory.total,memory.free",
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=10)
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+        if out.returncode == 0 and out.stdout.strip():
+            hw.gpus = parse_nvidia_smi(out.stdout)
+            if hw.gpus:
+                break
+    hw.ram_gb = detect_ram_gb(detected)
+    hw.cpu_name = detect_cpu_name(detected)
     return hw
 
 
-def reference_hardware() -> Hardware:
+def reference_hardware(os_name: str | None = None) -> Hardware:
     """Reference low-end dual-GPU setup: RTX 3050 6GB + 8GB, 32GB RAM."""
     return Hardware(
         gpus=[GPU("NVIDIA GeForce RTX 3050", 6.0),   # GPU0
               GPU("NVIDIA GeForce RTX 3050", 8.0)],  # GPU1
-        ram_gb=32.0, cpu_cores=12, cpu_name="AMD Ryzen 5 5600")
+        ram_gb=32.0, cpu_cores=12, cpu_name="AMD Ryzen 5 5600",
+        os_name=detect_os(os_name) if os_name else "")
 
 
 # --------------------------------------------------------------------------
@@ -277,7 +364,12 @@ def tensor_split_ratio(hw: Hardware) -> str:
 
 
 def plan_model(model: Model, hw: Hardware, quant: str = "q4_k_m",
-               ctx: int = 8192, speculative: bool = True) -> Plan:
+               ctx: int = 8192, speculative: bool = True,
+               os_name: str | None = None) -> Plan:
+    # Explicit os_name wins, then the profiled hardware, then this machine.
+    # Default stays Linux-shaped when nothing is known (back-compat).
+    target_os = detect_os(os_name or hw.os_name or "linux")
+    win = target_os == "windows"
     size_gb = model_size_gb(model.params_b, quant)
     active_gb = model_size_gb(model.active_b, quant)
     usable = hw.usable_vram_gb
@@ -331,8 +423,13 @@ def plan_model(model: Model, hw: Hardware, quant: str = "q4_k_m",
         est *= 1.5  # conservative mid-range, labelled as estimate
 
     # --- commands ---------------------------------------------------------
+    # llama.cpp flags are identical on Windows and Linux; only the binary
+    # name (.exe) and path separators differ.
     gguf = model.gguf or f"{model.name}.gguf"
-    llama = [f"llama-server -m {gguf} --ctx-size {ctx} --flash-attn on",
+    if win:
+        gguf = ".\\models\\" + gguf
+    server = "llama-server.exe" if win else "llama-server"
+    llama = [f"{server} -m {gguf} --ctx-size {ctx} --flash-attn on",
              "             --cache-type-k q8_0 --cache-type-v q8_0"]
     if strategy == "fits-one-GPU":
         llama.append("             --n-gpu-layers all --split-mode none")
@@ -348,14 +445,30 @@ def plan_model(model: Model, hw: Hardware, quant: str = "q4_k_m",
     elif strategy == "layer-streaming (last resort)":
         llama.append(f"             --n-gpu-layers auto --tensor-split {tensor_split_ratio(hw)}")
     if draft and strategy != "does-not-fit":
-        llama.append(f"             -md {draft[1]} --spec-type draft-simple "
+        draft_path = ".\\models\\" + draft[1] if win else draft[1]
+        llama.append(f"             -md {draft_path} --spec-type draft-simple "
                      f"--spec-draft-n-max 3 -ngld all")
     commands = [" ".join(llama)]
 
     if model.ollama_tag:
-        env = ("OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 "
-               "OLLAMA_KEEP_ALIVE=-1 ollama serve")
-        commands.append(env)
+        if win:
+            # PowerShell: env vars are set per-session with $env:, then the
+            # server is started in that same terminal (Ollama's Windows app
+            # may already be running as a tray service — quit it first, or
+            # set these as user environment variables and restart Ollama).
+            commands.append('$env:OLLAMA_FLASH_ATTENTION="1"; '
+                            '$env:OLLAMA_KV_CACHE_TYPE="q8_0"; '
+                            '$env:OLLAMA_KEEP_ALIVE="-1"; ollama serve')
+            notes.append("Windows: run the $env: line in PowerShell, leave "
+                         "`ollama serve` running, then run the next command "
+                         "in a second PowerShell window. If the Ollama tray "
+                         "app is already running, quit it first so the env "
+                         "vars take effect. Models live in "
+                         "%USERPROFILE%\\.ollama\\models.")
+        else:
+            env = ("OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 "
+                   "OLLAMA_KEEP_ALIVE=-1 ollama serve")
+            commands.append(env)
         commands.append(f"ollama run {model.ollama_tag}")
         notes.append("Ollama splits layers across GPUs automatically; "
                      "keep-alive -1 stops the cold-reload wait.")
@@ -564,12 +677,15 @@ quick on two small cards, and make everything routine feel instant.
 
 
 def _hw_from_args(args) -> Hardware:
+    os_name = getattr(args, "os", None)
+    if os_name == "auto":
+        os_name = None
     if getattr(args, "reference", False):
-        return reference_hardware()
-    hw = profile_hardware()
+        return reference_hardware(os_name)
+    hw = profile_hardware(os_name)
     if not hw.gpus:
         print("(no NVIDIA GPU detected here — showing the reference dual-3050 PC)")
-        return reference_hardware()
+        return reference_hardware(os_name)
     return hw
 
 
@@ -578,12 +694,16 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sp = sub.add_parser("profile", help="detect GPUs/RAM/CPU")
     sp.add_argument("--reference", action="store_true", help="reference dual-3050 PC")
+    sp.add_argument("--os", choices=["auto", "linux", "windows"], default="auto",
+                    help="target OS for profiling/commands (default: this machine)")
     sp = sub.add_parser("plan", help="strategy + exact commands for a model")
     sp.add_argument("--model", required=True)
     sp.add_argument("--quant", default="q4_k_m")
     sp.add_argument("--ctx", type=int, default=8192)
     sp.add_argument("--no-speculative", action="store_true")
     sp.add_argument("--reference", action="store_true", help="reference dual-3050 PC")
+    sp.add_argument("--os", choices=["auto", "linux", "windows"], default="auto",
+                    help="print Linux or Windows (PowerShell) commands")
     sp = sub.add_parser("experts", help="simulate MoE hot-expert VRAM cache")
     sp.add_argument("--experts", type=int, default=128)
     sp.add_argument("--active", type=int, default=8)
@@ -600,7 +720,8 @@ def main(argv=None) -> int:
 
     if args.cmd == "profile":
         hw = _hw_from_args(args)
-        print(json.dumps({"gpus": [asdict(g) for g in hw.gpus],
+        print(json.dumps({"os": hw.os_name or detect_os(),
+                          "gpus": [asdict(g) for g in hw.gpus],
                           "total_vram_gb": hw.total_vram_gb,
                           "usable_vram_gb": round(hw.usable_vram_gb, 1),
                           "combined_bandwidth_gbs": round(hw.combined_bandwidth_gbs),
@@ -610,7 +731,8 @@ def main(argv=None) -> int:
         hw = _hw_from_args(args)
         model = parse_model_spec(args.model)
         plan = plan_model(model, hw, quant=args.quant, ctx=args.ctx,
-                          speculative=not args.no_speculative)
+                          speculative=not args.no_speculative,
+                          os_name=None if args.os == "auto" else args.os)
         print(f"Model: {model.name}  ({model.params_b}B total"
               + (f", {model.active_b}B active/token" if model.is_moe else "")
               + f")  quant={args.quant}")

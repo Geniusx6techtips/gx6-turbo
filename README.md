@@ -4,14 +4,25 @@
 
 Created by GeniusX6 (Adhip Pandey).
 
-GX6 Turbo is a small Linux layer (Python, standard library only) that sits
-between you and your local inference engine (llama.cpp / Ollama). It profiles
-your hardware, picks the best strategy for a model, prints the exact commands
-to run it, routes easy jobs away from the big model, simulates MoE expert
-caching, and benchmarks your endpoint so you can verify every claim yourself.
+GX6 Turbo is a small Linux and Windows layer (Python, standard library
+only) that sits between you and your local inference engine (llama.cpp /
+Ollama). It profiles your hardware, picks the best strategy for a model,
+prints the exact commands to run it, routes easy jobs away from the big
+model, simulates MoE expert caching, and benchmarks your endpoint so you
+can verify every claim yourself.
 
 It was built for a dual RTX 3050 (6GB + 8GB) PC with 32GB RAM, but it works
-for any single- or dual-GPU Linux machine with RAM and an SSD.
+for any single- or dual-GPU Linux or Windows machine with RAM and an SSD.
+
+| Platform | Status | Installer | Commands printed |
+|---|---|---|---|
+| Linux | v1.0, measured on reference PC | `bash install.sh` | bash |
+| Windows | **new in v1.1** — unit-tested, not yet measured on real Windows hardware; please report issues | `.\install.ps1` (PowerShell, no admin) | PowerShell (`$env:` vars, `llama-server.exe`) |
+
+The strategy maths is identical on both platforms — llama.cpp flags are the
+same on Windows and Linux; only the binary name, path separators and shell
+syntax differ. Use `gx6-turbo plan --os windows|linux` to print commands for
+either platform from either machine.
 
 ## The honest physics
 
@@ -120,6 +131,8 @@ and an SSD is far too slow to stream experts from per token.
 
 ## Quickstart
 
+### Linux
+
 ```sh
 git clone https://github.com/Geniusx6techtips/gx6-turbo.git
 cd gx6-turbo
@@ -128,6 +141,38 @@ gx6-turbo explain
 gx6-turbo profile
 gx6-turbo plan --model qwen3:30b-a3b
 ```
+
+### Windows (new in v1.1)
+
+Requires Python 3.10+ from [python.org](https://www.python.org/downloads/)
+(tick "Add python.exe to PATH") and an NVIDIA driver (for `nvidia-smi`).
+In PowerShell:
+
+```powershell
+git clone https://github.com/Geniusx6techtips/gx6-turbo.git
+cd gx6-turbo
+powershell -ExecutionPolicy Bypass -File .\install.ps1   # user-space, no admin
+# open a NEW PowerShell window so PATH updates, then:
+gx6-turbo explain
+gx6-turbo profile
+gx6-turbo plan --model qwen3:30b-a3b
+```
+
+Windows notes:
+
+- Profiling finds `nvidia-smi.exe` in `C:\Windows\System32` or the legacy
+  NVSMI folder even if it isn't on PATH; RAM is read via
+  `GlobalMemoryStatusEx` (PowerShell CIM fallback). No admin rights needed.
+- `plan` prints PowerShell commands: `llama-server.exe` with
+  `.\models\*.gguf` paths, and `$env:OLLAMA_...` variables. Leave
+  `ollama serve` running in one PowerShell window and run `ollama run ...`
+  in a second. If the Ollama tray app is already running, quit it first so
+  the env vars take effect. Ollama models live in
+  `%USERPROFILE%\.ollama\models`.
+- **Honesty:** Windows support is new in v1.1 and covered by unit tests
+  (mocked Windows paths/commands/profile parsing), but it has not yet been
+  measured on a real Windows machine. If something breaks, please open an
+  issue with your `gx6-turbo profile` output.
 
 Requires Python 3.10+. No third-party dependencies. You also need an
 inference engine to actually run models — [llama.cpp](https://github.com/ggml-org/llama.cpp)
@@ -178,14 +223,16 @@ build.
 
 ## Roadmap: v1 → v4
 
-### v1 — Planner, router, simulator, benchmark *(now, this release)*
+### v1 — Planner, router, simulator, benchmark *(released)*
 - **What:** hardware profiler, strategy engine with exact llama.cpp/Ollama
   commands, request router + response cache, MoE hot-expert cache simulator,
-  Ollama benchmark harness, simple-English explainer. 15 unit tests.
+  Ollama benchmark harness, simple-English explainer.
 - **Why:** prove the maths and the strategy choices before touching anyone's
   engine. Every number is labelled estimate vs measurement.
-- **Status:** released. Speeds are physics estimates, not yet validated
-  against a published real-hardware benchmark suite.
+- **Status:** released (v1.0 Linux; measured results at the bottom of this
+  README). **v1.1 adds Windows support** — cross-platform profiler,
+  PowerShell installer and commands, 21 unit tests. Windows is unit-tested
+  but not yet measured on real Windows hardware.
 
 ### v2 — Auto-tuner and real expert-cache integration
 - **What:** one-click installer; an auto-tuner that tries quant / context /
