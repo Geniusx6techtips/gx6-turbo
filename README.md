@@ -16,8 +16,8 @@ for any single- or dual-GPU Linux or Windows machine with RAM and an SSD.
 
 | Platform | Status | Installer | Commands printed |
 |---|---|---|---|
-| Linux | v1.0, measured on reference PC | `bash install.sh` | bash |
-| Windows | **new in v1.1** — unit-tested, not yet measured on real Windows hardware; please report issues | `.\install.ps1` (PowerShell, no admin) | PowerShell (`$env:` vars, `llama-server.exe`) |
+| Linux | v1.0, measured on reference PC | **`.deb` installer** or `bash install.sh` | bash |
+| Windows | **new in v1.1** — unit-tested, not yet measured on real Windows hardware; please report issues | **`.exe` installer** or `.\install.ps1` (no admin) | PowerShell (`$env:` vars, `llama-server.exe`) |
 
 The strategy maths is identical on both platforms — llama.cpp flags are the
 same on Windows and Linux; only the binary name, path separators and shell
@@ -131,7 +131,35 @@ and an SSD is far too slow to stream experts from per token.
 
 ## Quickstart
 
-### Linux
+### Download installers (easiest)
+
+Grab the installer for your system from the
+[v1.1.0 release](https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.1.0):
+
+- **Linux (Debian/Ubuntu):**
+  [gx6-turbo_1.1.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo_1.1.0_all.deb)
+  ```sh
+  sudo apt install ./gx6-turbo_1.1.0_all.deb
+  gx6-turbo explain
+  ```
+- **Windows:**
+  [gx6-turbo-1.1.0-setup.exe](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo-1.1.0-setup.exe)
+  — double-click it. It installs per-user to `%LOCALAPPDATA%\GX6\Turbo`
+  (no admin), adds `gx6-turbo` to your user PATH, and registers an
+  uninstaller in Settings → Apps. You still need Python 3.10+ from
+  [python.org](https://www.python.org/downloads/) (tick "Add python.exe
+  to PATH"); the installer warns you if it's missing. The `.exe` is not
+  code-signed yet, so Windows SmartScreen may warn on first run — choose
+  "More info → Run anyway" if you trust the download, and verify it
+  against `SHA256SUMS.txt` on the release page.
+
+Checksums for both installers are in `SHA256SUMS.txt` on the release.
+Packaging is reproducible from [`packaging/`](packaging/):
+`build-deb.sh`, `build-exe.sh` (+ `installer.c`), `installer.nsi`.
+
+Prefer no installer? Clone and use the scripts below.
+
+### Linux (from source)
 
 ```sh
 git clone https://github.com/Geniusx6techtips/gx6-turbo.git
@@ -142,7 +170,7 @@ gx6-turbo profile
 gx6-turbo plan --model qwen3:30b-a3b
 ```
 
-### Windows (new in v1.1)
+### Windows (from source, new in v1.1)
 
 Requires Python 3.10+ from [python.org](https://www.python.org/downloads/)
 (tick "Add python.exe to PATH") and an NVIDIA driver (for `nvidia-smi`).

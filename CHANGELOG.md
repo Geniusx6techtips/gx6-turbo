@@ -3,6 +3,29 @@
 All notable changes to GX6 Turbo. Speeds quoted are estimates unless marked
 "measured".
 
+## v1.1.0 installers — 2026-12-26
+
+Packaging update, same v1.1.0 code. Created by GeniusX6 (Adhip Pandey).
+
+### Added
+- **Linux `.deb` installer** (`gx6-turbo_1.1.0_all.deb`): installs
+  `/usr/bin/gx6-turbo`, payload in `/usr/share/gx6-turbo/`, docs and a
+  man page. Depends only on `python3 (>= 3.10)`.
+- **Windows `.exe` installer** (`gx6-turbo-1.1.0-setup.exe`): native
+  per-user installer (no admin) to `%LOCALAPPDATA%\GX6\Turbo`, adds a
+  `gx6-turbo.cmd` shim, appends `bin\` to the user PATH, and registers
+  an uninstaller in Settings → Apps. Still needs Python 3.10+; the
+  installer warns if it's missing. Not code-signed yet, so SmartScreen
+  may warn on first run.
+- Reproducible packaging in `packaging/`: `build-deb.sh`,
+  `build-exe.sh` + `installer.c`, and an equivalent `installer.nsi`
+  for NSIS on Windows. SHA256 checksums ship as `SHA256SUMS.txt`.
+
+### Honest limits
+- The `.deb` is build- and extract-tested on Linux; the `.exe` is a
+  verified Windows PE binary with the payload embedded, but it has not
+  yet been run on a real Windows machine. Please report issues.
+
 ## v1.1.0 — 2026-12-26
 
 Windows support. Created by GeniusX6 (Adhip Pandey).
