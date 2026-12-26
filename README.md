@@ -1,8 +1,25 @@
+<p align="center">
+  <img src="assets/banner.png" alt="GX6 Turbo — run a bigger LLM on the GPU you already own. Measured on dual RTX 3050: Qwen2.5 14B dense 20.0 tok/s, Qwen3 30B-A3B MoE 38.1 tok/s." width="100%">
+</p>
+
+<p align="center">
+  <img alt="Version 1.1" src="https://img.shields.io/badge/version-1.1-E8262D">
+  <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-11161F">
+  <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-22C55E">
+  <img alt="Python, standard library only" src="https://img.shields.io/badge/Python-stdlib%20only-38BDF8">
+  <img alt="Measured 38.1 tokens per second on dual RTX 3050" src="https://img.shields.io/badge/measured-38.1%20tok%2Fs-22C55E">
+</p>
+
 # GX6 Turbo
 
 **Run a bigger LLM on the GPU you already own — as fast as physics allows.**
 
 Created by GeniusX6 (Adhip Pandey).
+
+**Jump to:** [The honest physics](#the-honest-physics) ·
+[What v1 does](#what-v1-does) · [Quickstart](#quickstart) ·
+[Honest limits](#honest-limits) · [Roadmap](#roadmap-v1--v4) ·
+[FAQ](#faq) · [Measured results](#measured-on-adhips-dual-rtx-3050-26-dec-2026)
 
 GX6 Turbo is a small Linux and Windows layer (Python, standard library
 only) that sits between you and your local inference engine (llama.cpp /
@@ -98,7 +115,7 @@ where a draft model exists). Note the 6GB RTX 3050 has a narrower memory bus
 (168 GB/s) than the 8GB variant (224 GB/s) — the tool accounts for this.
 
 | Model | Strategy | Model size | Read/token | Est. tok/s |
-|---|---|---|---|---|
+|---|---|---:|---:|---:|
 | Qwen2.5 14B dense | split both GPUs | 8.8 GB | 8.82 GB | ~25 |
 | Qwen3 30B-A3B MoE | expert offload to RAM | 18.3 GB | 1.98 GB | ~39 |
 | Qwen3 30B-A3B MoE (Q3) | expert offload to RAM | 14.6 GB | 1.58 GB | ~49 |
@@ -350,7 +367,7 @@ Same prompts, warm, median of 3, think off, Ollama (flash-attn on,
 KV q8_0), expert offload automatic (2% CPU / 98% GPU split reported):
 
 | Model | Hard tok/s | Chat tok/s | Tool-JSON | Notes |
-|---|---|---|---|---|
+|---|---:|---:|---|---|
 | Qwen2.5 14B dense Q4 (old) | 19.8 | 20.0 | correct, 0.56s | baseline |
 | 14B + speculative draft 0.5B | 18.8 | 19.0 | correct | slower — dual-GPU split eats the gain |
 | 14B + speculative draft 1.5B | 15.7 | 15.9 | correct | slower still |
