@@ -1,14 +1,27 @@
 # GX6 Turbo installer for Windows — user-space only, no admin, deletes nothing.
 # Created by GeniusX6 (Adhip Pandey).
+#
+# Works both ways:
+#   powershell -ExecutionPolicy Bypass -File .\install.ps1   (cloned repo)
+#   irm https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main/install.ps1 | iex
+# Safe to re-run: it just refreshes the same files and the launcher.
 $ErrorActionPreference = "Stop"
 
+$Raw  = "https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main"
 $Src  = $PSScriptRoot
 $Dest = Join-Path $env:LOCALAPPDATA "GX6\Turbo"
 $Bin  = Join-Path $Dest "bin"
 New-Item -ItemType Directory -Force -Path $Dest, $Bin | Out-Null
 
-Copy-Item (Join-Path $Src "gx6_turbo.py") $Dest -Force
-Copy-Item (Join-Path $Src "README.md") $Dest -Force
+foreach ($f in @("gx6_turbo.py", "README.md")) {
+    $local = if ($Src) { Join-Path $Src $f } else { $null }
+    if ($local -and (Test-Path $local)) {
+        Copy-Item $local $Dest -Force
+    } else {
+        Write-Host "Downloading $f ..."
+        Invoke-WebRequest -UseBasicParsing "$Raw/$f" -OutFile (Join-Path $Dest $f)
+    }
+}
 
 # Find Python: prefer the py launcher, fall back to python on PATH.
 $Python = $null

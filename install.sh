@@ -1,11 +1,44 @@
 #!/usr/bin/env bash
 # GX6 Turbo installer — user-space only, no sudo, deletes nothing.
+# Created by GeniusX6 (Adhip Pandey).
+#
+# Works both ways:
+#   bash install.sh                      (from a cloned repo)
+#   curl -fsSL https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main/install.sh | bash
+# Safe to re-run: it just refreshes the same two files and the launcher.
 set -euo pipefail
-SRC="$(cd "$(dirname "$0")" && pwd)"
+
+RAW="https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main"
 DEST="${HOME}/.local/share/gx6/turbo"
 BIN="${HOME}/.local/bin"
 mkdir -p "$DEST" "$BIN"
-cp "$SRC/gx6_turbo.py" "$SRC/README.md" "$DEST/"
+
+# Local files next to this script? Use them. Piped via curl? Download.
+SRC=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+
+fetch() { # fetch <name> <dest>
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$RAW/$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -qO "$2" "$RAW/$1"
+  else
+    echo "Need curl or wget to download $1." >&2
+    exit 1
+  fi
+}
+
+for f in gx6_turbo.py README.md; do
+  if [ -n "$SRC" ] && [ -f "$SRC/$f" ]; then
+    cp "$SRC/$f" "$DEST/$f"
+  else
+    echo "Downloading $f ..."
+    fetch "$f" "$DEST/$f"
+  fi
+done
+
 cat > "$BIN/gx6-turbo" <<EOF
 #!/usr/bin/env bash
 exec python3 "$DEST/gx6_turbo.py" "\$@"

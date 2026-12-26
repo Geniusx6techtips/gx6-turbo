@@ -20,6 +20,10 @@ Packaging update, same v1.1.0 code. Created by GeniusX6 (Adhip Pandey).
 - Reproducible packaging in `packaging/`: `build-deb.sh`,
   `build-exe.sh` + `installer.c`, and an equivalent `installer.nsi`
   for NSIS on Windows. SHA256 checksums ship as `SHA256SUMS.txt`.
+- **Copy-paste one-liners:** `install.sh` / `install.ps1` now work
+  piped (`curl -fsSL …/install.sh | bash`,
+  `irm …/install.ps1 | iex`) as well as from a clone — user-space,
+  no sudo/admin, idempotent, deletes nothing.
 
 ### Honest limits
 - The `.deb` is build- and extract-tested on Linux; the `.exe` is a

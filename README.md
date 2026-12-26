@@ -131,7 +131,31 @@ and an SSD is far too slow to stream experts from per token.
 
 ## Quickstart
 
-### Download installers (easiest)
+### Copy-paste one-liner
+
+**Linux** — copy, paste, done (user-space, no sudo, safe to re-run):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main/install.sh | bash
+```
+
+Then `gx6-turbo explain`. Prefer to read the script first? It's
+[install.sh](install.sh) — same link without the pipe. It only writes to
+`~/.local/share/gx6/turbo` and `~/.local/bin/gx6-turbo`, deletes nothing.
+
+**Windows** — in PowerShell (user-space, no admin, safe to re-run):
+
+```powershell
+irm https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main/install.ps1 | iex
+```
+
+Then open a **new** PowerShell window and run `gx6-turbo explain`.
+Needs Python 3.10+ from [python.org](https://www.python.org/downloads/)
+(tick "Add python.exe to PATH"). The script is [install.ps1](install.ps1)
+if you want to read it first; it only writes to
+`%LOCALAPPDATA%\GX6\Turbo` and your user PATH.
+
+### Download installers (.deb / .exe)
 
 Grab the installer for your system from the
 [v1.1.0 release](https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.1.0):
@@ -139,6 +163,7 @@ Grab the installer for your system from the
 - **Linux (Debian/Ubuntu):**
   [gx6-turbo_1.1.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo_1.1.0_all.deb)
   ```sh
+  curl -LO https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo_1.1.0_all.deb
   sudo apt install ./gx6-turbo_1.1.0_all.deb
   gx6-turbo explain
   ```
