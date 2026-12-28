@@ -63,7 +63,9 @@ Section "Uninstall"
   ; remove it in Settings > Environment Variables if desired.
 SectionEnd
 
-; StrContains: haystack, needle on stack -> match or "" pushed.
+; StrContains: adapted from the NSIS Wiki StrContains example
+; (NSIS is distributed under the zlib/libpng licence); credit
+; retained here. Haystack, needle on stack -> match or "" pushed.
 Function StrContains
   Exch $R1
   Exch

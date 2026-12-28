@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<!-- Original GX6 artwork, created by GeniusX6 (Adhip Pandey). Drawn with code; no copied logos/shapes. -->
+<rect x="8" y="8" width="1008" height="1008" rx="225" fill="#070A12" stroke="#334155" stroke-width="10"/>
+<path d="M660 1016 L1016 660 L1016 1016 Z" fill="#FACC15" opacity="0.30"/>
+<rect x="168" y="334" width="210" height="68" rx="34" fill="#E8262D"/>
+<rect x="168" y="478" width="300" height="68" rx="34" fill="#E8262D"/>
+<rect x="168" y="622" width="210" height="68" rx="34" fill="#E8262D"/>
+<path d="M700 176 L452 560 L612 560 L492 856 L836 452 L664 452 Z" fill="#FACC15" stroke="#070A12" stroke-width="16"/>
+<path d="M668 300 L548 520 L640 520 L566 724 L748 492 L630 492 Z" fill="#F2F5F9"/>
+<circle cx="822" cy="822" r="108" fill="#E8262D" stroke="#070A12" stroke-width="10"/>
+<circle cx="822" cy="856" r="42" fill="none" stroke="#F2F5F9" stroke-width="30"/>
+<path d="M764 822 A58 61 0 0 1 868 790" fill="none" stroke="#F2F5F9" stroke-width="30"/>
+</svg>

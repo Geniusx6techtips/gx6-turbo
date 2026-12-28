@@ -4,6 +4,12 @@
 
 Created by GeniusX6 (Adhip Pandey).
 
+> GX6 Turbo by GeniusX6 (Adhip Pandey) is an independent, unofficial
+> app. It is not affiliated with, endorsed by, or sponsored by
+> Microsoft, NVIDIA, the Ollama project, or the llama.cpp project.
+> All product and company names are trademarks of their respective
+> owners and are used only to describe compatibility.
+
 GX6 Turbo now checks for its own updates and shows its changelog, so
 every future release reaches you the same way: a plain notice with
 what changed and the right installer for your system. Nothing is
@@ -28,6 +34,9 @@ yourself.
   changelog, tests, `.deb`/`.exe` builds, `SHA256SUMS.txt`, tag,
   release assets) so updates and changelogs ship the same way
   every time.
+- **New GX6 family icon and banner** — amber bolt, red speed bars,
+  red "6" chip on the shared gx-black tile. Same app, same
+  settings; updates keep working as before.
 - 33/33 unit tests passing (12 new updater tests: version compare,
   release parsing, platform asset selection, offline/rate-limit
   handling, download checks).

@@ -16,7 +16,11 @@ mkdir -p "$PKG/DEBIAN" \
          "$PKG/usr/share/gx6-turbo" \
          "$PKG/usr/share/doc/gx6-turbo" \
          "$PKG/usr/share/man/man1" \
+         "$PKG/usr/share/applications" \
          "$DIST"
+for size in 48 72 96 128 192 256 512; do
+  mkdir -p "$PKG/usr/share/icons/hicolor/${size}x${size}/apps"
+done
 
 cat > "$PKG/DEBIAN/control" <<EOF
 Package: gx6-turbo
@@ -46,6 +50,23 @@ cat > "$PKG/usr/bin/gx6-turbo" <<'EOF'
 exec python3 /usr/share/gx6-turbo/gx6_turbo.py "$@"
 EOF
 chmod 0755 "$PKG/usr/bin/gx6-turbo"
+
+# Desktop icon (new GX6 family icon, assets/icons/) + launcher entry.
+for size in 48 72 96 128 192 256 512; do
+  install -m 0644 "$ROOT/assets/icons/icon-${size}.png" \
+    "$PKG/usr/share/icons/hicolor/${size}x${size}/apps/gx6-turbo.png"
+done
+cat > "$PKG/usr/share/applications/gx6-turbo.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=GX6 Turbo
+Comment=Run a bigger LLM on the GPU you already own
+Exec=gx6-turbo explain
+Icon=gx6-turbo
+Terminal=true
+Categories=Utility;Development;
+EOF
+chmod 0644 "$PKG/usr/share/applications/gx6-turbo.desktop"
 
 # Docs.
 install -m 0644 "$ROOT/README.md"    "$PKG/usr/share/doc/gx6-turbo/README.md"

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """
+Created by GeniusX6 (Adhip Pandey). MIT licence — see LICENSE.
+
 GX6 Turbo — a Linux and Windows software layer that helps low-end GPU(s)
 run a bigger LLM as fast as possible.
 
