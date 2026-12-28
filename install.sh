@@ -30,7 +30,7 @@ fetch() { # fetch <name> <dest>
   fi
 }
 
-for f in gx6_turbo.py README.md; do
+for f in gx6_turbo.py README.md CHANGELOG.md; do
   if [ -n "$SRC" ] && [ -f "$SRC/$f" ]; then
     cp "$SRC/$f" "$DEST/$f"
   else
@@ -46,6 +46,7 @@ EOF
 chmod +x "$BIN/gx6-turbo"
 echo "GX6 Turbo installed: $BIN/gx6-turbo"
 echo "Try: gx6-turbo explain"
+echo "     gx6-turbo check-update"
 echo "     gx6-turbo plan --model qwen3:30b-a3b"
 case ":$PATH:" in
   *":$BIN:"*) ;;

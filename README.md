@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.1" src="https://img.shields.io/badge/version-1.1-E8262D">
+  <img alt="Version 1.2" src="https://img.shields.io/badge/version-1.2-E8262D">
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-11161F">
   <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-22C55E">
   <img alt="Python, standard library only" src="https://img.shields.io/badge/Python-stdlib%20only-38BDF8">
@@ -102,6 +102,8 @@ cold storage. Sources:
 | `gx6-turbo route "how is my GPU"` | Classify a request: instant shortcut / fast model / big model |
 | `gx6-turbo bench` | Benchmark an Ollama endpoint (time-to-first-token, tok/s) |
 | `gx6-turbo explain` | The whole idea in simple English |
+| `gx6-turbo check-update [--download]` | Check GitHub Releases for a newer version; optionally download the right installer (never run automatically) |
+| `gx6-turbo changelog` / `--version` | Show the changelog / version |
 
 All speed numbers the tool prints are **estimates** from the physics formula
 above, with a 75% efficiency factor and clearly-labelled fudge factors where
@@ -175,29 +177,52 @@ if you want to read it first; it only writes to
 ### Download installers (.deb / .exe)
 
 Grab the installer for your system from the
-[v1.1.0 release](https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.1.0):
+[latest release](https://github.com/Geniusx6techtips/gx6-turbo/releases/latest)
+(v1.2.0):
 
 - **Linux (Debian/Ubuntu):**
-  [gx6-turbo_1.1.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo_1.1.0_all.deb)
+  [gx6-turbo_1.2.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.2.0/gx6-turbo_1.2.0_all.deb)
   ```sh
-  curl -LO https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo_1.1.0_all.deb
-  sudo apt install ./gx6-turbo_1.1.0_all.deb
+  curl -LO https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.2.0/gx6-turbo_1.2.0_all.deb
+  sudo apt install ./gx6-turbo_1.2.0_all.deb
   gx6-turbo explain
   ```
-- **Windows:**
-  [gx6-turbo-1.1.0-setup.exe](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.1.0/gx6-turbo-1.1.0-setup.exe)
-  — double-click it. It installs per-user to `%LOCALAPPDATA%\GX6\Turbo`
-  (no admin), adds `gx6-turbo` to your user PATH, and registers an
-  uninstaller in Settings → Apps. You still need Python 3.10+ from
+- **Windows:** use the PowerShell one-liner above for v1.2.0 — the
+  v1.2.0 `.exe` installer is not attached to the release yet (no
+  Windows cross-compiler was available on the build machine; a stale
+  installer is never shipped as a new version). When attached, the
+  `.exe` installs per-user to `%LOCALAPPDATA%\GX6\Turbo` (no admin),
+  adds `gx6-turbo` to your user PATH, and registers an uninstaller in
+  Settings → Apps. You still need Python 3.10+ from
   [python.org](https://www.python.org/downloads/) (tick "Add python.exe
-  to PATH"); the installer warns you if it's missing. The `.exe` is not
-  code-signed yet, so Windows SmartScreen may warn on first run — choose
-  "More info → Run anyway" if you trust the download, and verify it
-  against `SHA256SUMS.txt` on the release page.
+  to PATH"). The `.exe` is not code-signed yet, so Windows SmartScreen
+  may warn on first run — choose "More info → Run anyway" only if you
+  trust the download, and verify it against `SHA256SUMS.txt` on the
+  release page.
 
-Checksums for both installers are in `SHA256SUMS.txt` on the release.
-Packaging is reproducible from [`packaging/`](packaging/):
+Checksums for the attached installers are in `SHA256SUMS.txt` on the
+release. Packaging is reproducible from [`packaging/`](packaging/):
 `build-deb.sh`, `build-exe.sh` (+ `installer.c`), `installer.nsi`.
+The full publish flow is in [`RELEASING.md`](RELEASING.md).
+
+### Updating
+
+Since v1.2.0, GX6 Turbo checks GitHub Releases for a newer version
+at most once a day on normal runs — in the background, short
+timeout, silent when offline, and it never installs anything by
+itself. When an update exists it shows the new version, a summary
+of the release notes, and the download link for your platform.
+Check right now, and download the installer if you say yes:
+
+```sh
+gx6-turbo check-update            # asks before downloading
+gx6-turbo check-update --download # downloads, still never auto-installs
+gx6-turbo changelog               # what changed, every version
+gx6-turbo --version
+```
+
+Turn the background check off with `GX6_TURBO_NO_UPDATE_CHECK=1`.
+Full history: [`CHANGELOG.md`](CHANGELOG.md).
 
 Prefer no installer? Clone and use the scripts below.
 
@@ -301,7 +326,9 @@ build.
   engine. Every number is labelled estimate vs measurement.
 - **Status:** released (v1.0 Linux; measured results at the bottom of this
   README). **v1.1 adds Windows support** — cross-platform profiler,
-  PowerShell installer and commands, 21 unit tests. Windows is unit-tested
+  PowerShell installer and commands. **v1.2 adds the update check,
+  `check-update`/`changelog`/`--version` commands and the
+  `RELEASING.md` publish flow** — 33 unit tests. Windows is unit-tested
   but not yet measured on real Windows hardware.
 
 ### v2 — Auto-tuner and real expert-cache integration

@@ -6,7 +6,8 @@
  * bin\, appends bin\ to the *user* PATH (HKCU\Environment), and writes
  * an uninstall entry (Settings > Apps) pointing at uninstall.ps1.
  * Payload files are embedded at build time via payload.h, generated
- * by packaging/build-exe.sh from gx6_turbo.py / README.md / LICENSE.
+ * by packaging/build-exe.sh from gx6_turbo.py / README.md /
+ * CHANGELOG.md / LICENSE.
  *
  * Usage: gx6-turbo-<version>-setup.exe [--silent] [--dir PATH]
  */
@@ -19,7 +20,7 @@
 #include "payload.h"
 
 #ifndef GX6_VERSION
-#define GX6_VERSION "1.1.0"
+#define GX6_VERSION "1.2.0"
 #endif
 
 static int g_silent = 0;
@@ -158,6 +159,8 @@ int main(int argc, char **argv) {
     ok &= write_file(path, gx6_turbo_py, gx6_turbo_py_len);
     join(path, sizeof(path), installDir, "README.md");
     ok &= write_file(path, readme_md, readme_md_len);
+    join(path, sizeof(path), installDir, "CHANGELOG.md");
+    ok &= write_file(path, changelog_md, changelog_md_len);
     join(path, sizeof(path), installDir, "LICENSE");
     ok &= write_file(path, license_txt, license_txt_len);
     if (!ok) {

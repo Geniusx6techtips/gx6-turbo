@@ -1,11 +1,25 @@
+import io
+import json
+import os
+import tempfile
 import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+import gx6_turbo
 from gx6_turbo import (GPU, Hardware, reference_hardware, parse_nvidia_smi,
                        parse_model_spec, plan_model, tensor_split_ratio,
                        classify_request, ResponseCache,
                        simulate_expert_cache, bench_endpoint,
                        model_size_gb, speed_ceiling_tok_s, quant_bytes,
                        detect_os, is_windows, nvidia_smi_candidates,
-                       parse_powershell_ram_bytes)
+                       parse_powershell_ram_bytes,
+                       VERSION, version_parts, clean_version,
+                       compare_versions, is_newer, select_release_asset,
+                       notes_summary, parse_release, fetch_latest_release,
+                       update_check_due, format_update_notice,
+                       download_asset, run_check_update, changelog_text)
 
 HW = reference_hardware()  # RTX 3050 6GB + 8GB, 32GB RAM
 
@@ -166,6 +180,198 @@ class TestWindows(unittest.TestCase):
         self.assertEqual(hw.os_name, "windows")
         plan = plan_model(parse_model_spec("qwen2.5:14b"), hw)
         self.assertIn("llama-server.exe", plan.commands[0])
+
+
+RELEASE_JSON = {
+    "tag_name": "v1.3.0",
+    "name": "GX6 Turbo 1.3.0",
+    "body": "## What's new\n\n- **Update check** built in\n- Faster `plan`\n",
+    "html_url": "https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.3.0",
+    "assets": [
+        {"name": "SHA256SUMS.txt", "size": 200,
+         "browser_download_url": "https://github.com/x/SHA256SUMS.txt"},
+        {"name": "gx6-turbo-1.3.0-setup.exe", "size": 123456,
+         "browser_download_url": "https://github.com/x/gx6-turbo-1.3.0-setup.exe"},
+        {"name": "gx6-turbo_1.3.0_all.deb", "size": 23456,
+         "browser_download_url": "https://github.com/x/gx6-turbo_1.3.0_all.deb"},
+    ],
+}
+
+
+class TestUpdaterVersions(unittest.TestCase):
+    """Update check (v1.2) — same rules as the GX6 Find updater."""
+
+    def test_version_parts(self):
+        self.assertEqual(version_parts("v1.10"), (1, 10))
+        self.assertEqual(version_parts("1.10.1"), (1, 10, 1))
+        self.assertEqual(version_parts("V1.2-beta"), (1, 2))
+        self.assertIsNone(version_parts("banana"))
+        self.assertIsNone(version_parts(""))
+        self.assertIsNone(version_parts(None))
+        self.assertEqual(clean_version("v1.2.0"), "1.2.0")
+
+    def test_compare_versions(self):
+        self.assertGreater(compare_versions("1.10", "1.9"), 0)   # numeric
+        self.assertGreater(compare_versions("1.2.1", "1.2"), 0)
+        self.assertEqual(compare_versions("1.2", "v1.2.0"), 0)
+        self.assertLess(compare_versions("1.1.0", "1.2.0"), 0)
+        self.assertIsNone(compare_versions("banana", "1.2"))
+        self.assertTrue(is_newer("v1.3.0", "1.2.0"))
+        self.assertFalse(is_newer("v1.2.0", "1.2.0"))
+        self.assertFalse(is_newer("v1.1.0", "1.2.0"))
+
+
+class TestUpdaterReleaseParsing(unittest.TestCase):
+    def test_parse_release_picks_platform_asset(self):
+        linux = parse_release(RELEASE_JSON, os_name="linux")
+        self.assertEqual(linux["version"], "1.3.0")
+        self.assertEqual(linux["asset"]["name"], "gx6-turbo_1.3.0_all.deb")
+        windows = parse_release(json.dumps(RELEASE_JSON), os_name="windows")
+        self.assertEqual(windows["asset"]["name"],
+                         "gx6-turbo-1.3.0-setup.exe")
+        self.assertIn("Update check", notes_summary(linux["notes"]))
+
+    def test_parse_release_rejects_garbage(self):
+        self.assertIsNone(parse_release("not json"))
+        self.assertIsNone(parse_release({}))
+        self.assertIsNone(parse_release({"tag_name": "nightly"}))
+        self.assertIsNone(parse_release(None))
+
+    def test_asset_selection_rules(self):
+        assets = RELEASE_JSON["assets"]
+        self.assertEqual(select_release_asset(assets, "linux")["name"],
+                         "gx6-turbo_1.3.0_all.deb")
+        self.assertEqual(select_release_asset(assets, "windows")["name"],
+                         "gx6-turbo-1.3.0-setup.exe")
+        # No installer for the platform -> None, never the wrong one.
+        self.assertIsNone(select_release_asset(assets[:1], "linux"))
+        self.assertIsNone(select_release_asset([], "windows"))
+        # Non-https URLs never count.
+        http_only = [{"name": "gx6-turbo_9.9_all.deb",
+                      "browser_download_url": "http://evil.example/x.deb"}]
+        self.assertIsNone(select_release_asset(http_only, "linux"))
+
+    def test_notes_summary_strips_markdown_and_caps(self):
+        body = "# Title\n\n- **Bold** point with `code` and [link](https://x)\n" \
+               + "\n".join(f"- line {i}" for i in range(20))
+        summary = notes_summary(body)
+        self.assertIn("• Bold point with code and link", summary)
+        self.assertNotIn("**", summary)
+        self.assertTrue(summary.endswith("…"))
+        self.assertEqual(notes_summary(""), "")
+
+    def test_notice_shows_version_notes_and_link(self):
+        release = parse_release(RELEASE_JSON, os_name="linux")
+        notice = format_update_notice(release, current="1.2.0")
+        self.assertIn("1.3.0 is available (you have 1.2.0)", notice)
+        self.assertIn("Update check", notice)
+        self.assertIn("gx6-turbo_1.3.0_all.deb", notice)
+        self.assertIn("Nothing is installed automatically", notice)
+
+
+class _FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+class TestUpdaterNetwork(unittest.TestCase):
+    def test_fetch_ok_and_errors_never_raise(self):
+        ok = lambda req, timeout=None: _FakeResponse(
+            json.dumps(RELEASE_JSON).encode())
+        release, error = fetch_latest_release(os_name="linux", opener=ok)
+        self.assertIsNone(error)
+        self.assertEqual(release["version"], "1.3.0")
+
+        def http_error(code):
+            def opener(req, timeout=None):
+                raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
+            return opener
+        for code, needle in ((403, "rate-limiting"), (429, "rate-limiting"),
+                             (404, "No GX6 Turbo release")):
+            release, error = fetch_latest_release(opener=http_error(code))
+            self.assertIsNone(release)
+            self.assertIn(needle, error)
+
+        def offline(req, timeout=None):
+            raise urllib.error.URLError("no route")
+        release, error = fetch_latest_release(opener=offline)
+        self.assertIsNone(release)
+        self.assertIn("internet connection", error)
+
+    def test_check_due_throttle_and_opt_out(self):
+        now = 1_000_000.0
+        self.assertTrue(update_check_due({}, now=now))
+        self.assertFalse(update_check_due({"last_check": now - 3600}, now=now))
+        self.assertTrue(update_check_due(
+            {"last_check": now - 25 * 3600}, now=now))
+        with mock.patch.dict(os.environ,
+                             {"GX6_TURBO_NO_UPDATE_CHECK": "1"}):
+            self.assertFalse(update_check_due({}, now=now))
+
+    def test_download_asset_size_checked(self):
+        payload = b"x" * 1000
+        asset = {"name": "gx6-turbo_1.3.0_all.deb", "size": len(payload),
+                 "url": "https://github.com/x/gx6-turbo_1.3.0_all.deb"}
+        with tempfile.TemporaryDirectory() as tmp:
+            saved = download_asset(
+                asset, tmp,
+                opener=lambda req, timeout=None: _FakeResponse(payload))
+            self.assertEqual(saved.read_bytes(), payload)
+            # Wrong size -> refused, no .part left behind.
+            bad = dict(asset, size=999)
+            with self.assertRaises(ValueError):
+                download_asset(
+                    bad, tmp,
+                    opener=lambda req, timeout=None: _FakeResponse(payload))
+            self.assertFalse((Path(tmp) / (asset["name"] + ".part")).exists())
+        with self.assertRaises(ValueError):
+            download_asset({"name": "x.deb", "url": "http://evil/x.deb"},
+                           tempfile.gettempdir())
+
+    def test_check_update_up_to_date_and_newer(self):
+        current = dict(RELEASE_JSON, tag_name=f"v{VERSION}")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ,
+                                {"GX6_TURBO_UPDATE_STATE":
+                                 str(Path(tmp) / "state.json")}), \
+                mock.patch.object(gx6_turbo, "fetch_latest_release",
+                                  return_value=(parse_release(current,
+                                                              "linux"),
+                                                None)):
+            out = io.StringIO()
+            self.assertEqual(run_check_update(out=out), 0)
+            self.assertIn("up to date", out.getvalue())
+
+        newer = parse_release(RELEASE_JSON, "linux")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ,
+                                {"GX6_TURBO_UPDATE_STATE":
+                                 str(Path(tmp) / "state.json")}), \
+                mock.patch.object(gx6_turbo, "fetch_latest_release",
+                                  return_value=(newer, None)), \
+                mock.patch.object(gx6_turbo, "download_asset",
+                                  return_value=Path(tmp) /
+                                  "gx6-turbo_1.3.0_all.deb") as dl:
+            out = io.StringIO()
+            # No --download and not a tty in tests: offers, downloads nothing.
+            self.assertEqual(run_check_update(out=out), 0)
+            self.assertIn("1.3.0 is available", out.getvalue())
+            dl.assert_not_called()
+            # Explicit --download: downloads, prints install step, runs nothing.
+            out = io.StringIO()
+            self.assertEqual(
+                run_check_update(download=True, download_dir=tmp, out=out), 0)
+            dl.assert_called_once()
+            self.assertIn("Downloaded:", out.getvalue())
+            self.assertIn("never installs updates by itself", out.getvalue())
+
+    def test_changelog_available(self):
+        text = changelog_text()
+        self.assertIn("Changelog", text)
 
 
 if __name__ == "__main__":

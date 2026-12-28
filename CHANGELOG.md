@@ -3,6 +3,45 @@
 All notable changes to GX6 Turbo. Speeds quoted are estimates unless marked
 "measured".
 
+## v1.2.0 — 2026-12-29
+
+Update check + changelog + publish flow. Created by GeniusX6
+(Adhip Pandey).
+
+### Added
+- **Update check:** on normal runs GX6 Turbo checks GitHub Releases
+  (`releases/latest`) for a newer version at most once a day, in the
+  background with a short timeout. Offline or rate-limited checks are
+  silent and never break or meaningfully delay the tool. Set
+  `GX6_TURBO_NO_UPDATE_CHECK=1` to turn the background check off.
+  When a newer release exists it shows the new version, a summary of
+  the release notes, and the download link for your platform's
+  installer (`.deb` on Linux, `.exe` on Windows).
+- **`gx6-turbo check-update [--download]`** (also `--check-update`):
+  check right now; if a newer version exists, it offers to download
+  the right installer (prompt, or `--download` to skip the prompt).
+  The installer is **never run automatically** — you run it yourself.
+  Downloads are size-checked before being kept.
+- **`gx6-turbo --version`** / `gx6-turbo version`, and
+  **`gx6-turbo changelog`** (also `--changelog`): `CHANGELOG.md` is
+  now bundled by every install path (`.deb`, `.exe`, `install.sh`,
+  `install.ps1`), with an embedded summary as fallback.
+- **`RELEASING.md`:** the exact, repeatable publish flow — version
+  bump, changelog, tests, building the `.deb`/`.exe`, `SHA256SUMS.txt`,
+  tag `vX.Y.Z`, release assets — so every published release reaches
+  the updater the same way.
+- 12 updater unit tests (version compare, release-JSON parsing,
+  platform asset selection, notes summary, offline/rate-limit
+  handling, throttle/opt-out, download size check) — 33 tests total,
+  all passing.
+
+### Honest limits
+- The update check only *notifies and downloads*; installing is
+  always your explicit step. There is no silent/auto install.
+- Windows: the `.exe` installer is not code-signed yet (SmartScreen
+  may warn), and Windows support remains unit-tested rather than
+  measured on real Windows hardware — please report issues.
+
 ## v1.1.0 installers — 2026-12-26
 
 Packaging update, same v1.1.0 code. Created by GeniusX6 (Adhip Pandey).

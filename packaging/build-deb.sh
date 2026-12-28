@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build gx6-turbo_<version>_all.deb — Debian/Ubuntu package.
 # Created by GeniusX6 (Adhip Pandey). MIT licence.
-# Usage: packaging/build-deb.sh [version]   (default 1.1.0)
+# Usage: packaging/build-deb.sh [version]   (default 1.2.0)
 set -euo pipefail
 
-VERSION="${1:-${VERSION:-1.1.0}}"
+VERSION="${1:-${VERSION:-1.2.0}}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 STAGE="$(mktemp -d)"
@@ -79,6 +79,13 @@ Pick a strategy and print exact run commands.
 .TP
 .B route, experts, bench
 Request routing, expert-cache simulation, endpoint benchmarking.
+.TP
+.B check-update [--download]
+Check GitHub Releases for a newer version; optionally download the
+installer (never run automatically).
+.TP
+.B changelog, version
+Show the changelog / version.
 .SH SEE ALSO
 https://github.com/Geniusx6techtips/gx6-turbo
 EOF

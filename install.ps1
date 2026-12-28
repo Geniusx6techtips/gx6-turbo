@@ -13,7 +13,7 @@ $Dest = Join-Path $env:LOCALAPPDATA "GX6\Turbo"
 $Bin  = Join-Path $Dest "bin"
 New-Item -ItemType Directory -Force -Path $Dest, $Bin | Out-Null
 
-foreach ($f in @("gx6_turbo.py", "README.md")) {
+foreach ($f in @("gx6_turbo.py", "README.md", "CHANGELOG.md")) {
     $local = if ($Src) { Join-Path $Src $f } else { $null }
     if ($local -and (Test-Path $local)) {
         Copy-Item $local $Dest -Force
@@ -49,5 +49,6 @@ if ($UserPath -notlike "*$Bin*") {
 Write-Host "GX6 Turbo installed: $Shim"
 Write-Host "Try (in a new PowerShell window):"
 Write-Host "  gx6-turbo explain"
+Write-Host "  gx6-turbo check-update"
 Write-Host "  gx6-turbo profile"
 Write-Host "  gx6-turbo plan --model qwen3:30b-a3b"

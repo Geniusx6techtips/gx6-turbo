@@ -6,13 +6,13 @@
 Unicode True
 RequestExecutionLevel user
 Name "GX6 Turbo"
-OutFile "..\dist\gx6-turbo-1.1.0-setup.exe"
+OutFile "..\dist\gx6-turbo-1.2.0-setup.exe"
 InstallDir "$LOCALAPPDATA\GX6\Turbo"
-VIProductVersion "1.1.0.0"
+VIProductVersion "1.2.0.0"
 VIAddVersionKey "ProductName" "GX6 Turbo"
 VIAddVersionKey "CompanyName" "GeniusX6 (Adhip Pandey)"
 VIAddVersionKey "FileDescription" "GX6 Turbo installer — run a bigger LLM on the GPU you already own"
-VIAddVersionKey "FileVersion" "1.1.0"
+VIAddVersionKey "FileVersion" "1.2.0"
 
 Page directory
 Page instfiles
@@ -21,6 +21,7 @@ Section "GX6 Turbo"
   SetOutPath "$INSTDIR"
   File "..\gx6_turbo.py"
   File "..\README.md"
+  File "..\CHANGELOG.md"
   File "..\LICENSE"
   CreateDirectory "$INSTDIR\bin"
   FileOpen $0 "$INSTDIR\bin\gx6-turbo.cmd" w
@@ -41,7 +42,7 @@ Section "GX6 Turbo"
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
   path_done:
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "DisplayName" "GX6 Turbo"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "DisplayVersion" "1.1.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "DisplayVersion" "1.2.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "Publisher" "GeniusX6 (Adhip Pandey)"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\GX6Turbo" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
@@ -53,6 +54,7 @@ Section "Uninstall"
   RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\gx6_turbo.py"
   Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\CHANGELOG.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

@@ -34,10 +34,28 @@ import random
 import re
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
 from collections import OrderedDict
 from dataclasses import dataclass, field, asdict
+from pathlib import Path
+
+# --------------------------------------------------------------------------
+# Version + updates (v1.2)
+# --------------------------------------------------------------------------
+
+VERSION = "1.2.0"
+# The updater reads GitHub Releases: publishing a release tagged vX.Y.Z
+# with the .deb/.exe assets attached is how updates reach users
+# (see RELEASING.md). No account, no tracking, stdlib only.
+UPDATE_API_URL = ("https://api.github.com/repos/Geniusx6techtips/"
+                  "gx6-turbo/releases/latest")
+RELEASES_PAGE_URL = "https://github.com/Geniusx6techtips/gx6-turbo/releases/latest"
+CHANGELOG_URL = "https://github.com/Geniusx6techtips/gx6-turbo/blob/main/CHANGELOG.md"
+UPDATE_CHECK_INTERVAL_S = 24 * 60 * 60   # background check at most once a day
+UPDATE_FETCH_TIMEOUT_S = 3.0             # short: never hold the tool up
 
 # --------------------------------------------------------------------------
 # Constants / physics
@@ -650,6 +668,419 @@ def bench_endpoint(endpoint: str, model: str, prompts=BENCH_PROMPTS,
 
 
 # --------------------------------------------------------------------------
+# 6. Update check + changelog (v1.2)
+#
+# Same pattern as the GX6 Find in-app updater, adapted for desktop:
+# pure version-compare / release-JSON / asset-selection logic (unit
+# tested), a throttled background check on normal runs that can never
+# break or meaningfully delay the tool, and an explicit check-update
+# command. Downloading is offered, never forced; the installer is
+# NEVER run automatically — the user runs it themselves.
+# --------------------------------------------------------------------------
+
+def version_parts(raw) -> tuple[int, ...] | None:
+    """'v1.10', '1.10.1', 'V1.2-beta' -> (1, 10) / (1, 10, 1) / (1, 2).
+    Suffixes after the numeric part are ignored. None if unparseable."""
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if s[:1] in ("v", "V"):
+        s = s[1:].strip()
+    m = re.match(r"(\d+(?:\.\d+)*)", s)
+    if not m:
+        return None
+    return tuple(int(p) for p in m.group(1).split("."))
+
+
+def clean_version(raw) -> str:
+    parts = version_parts(raw)
+    if parts:
+        return ".".join(str(p) for p in parts)
+    return str(raw or "").strip().lstrip("vV")
+
+
+def compare_versions(a, b) -> int | None:
+    """Numeric compare: 1.10 > 1.9, 1.2.1 > 1.2, 1.2 == v1.2.0.
+    Negative/0/positive, or None if either side is unparseable."""
+    pa, pb = version_parts(a), version_parts(b)
+    if pa is None or pb is None:
+        return None
+    for i in range(max(len(pa), len(pb))):
+        x = pa[i] if i < len(pa) else 0
+        y = pb[i] if i < len(pb) else 0
+        if x != y:
+            return -1 if x < y else 1
+    return 0
+
+
+def is_newer(latest, current=VERSION) -> bool:
+    return (compare_versions(latest, current) or 0) > 0
+
+
+def select_release_asset(assets, os_name: str | None = None) -> dict | None:
+    """Pick the installer for this platform from release assets.
+
+    Linux: prefer gx6-turbo_<ver>_all.deb, then any gx6-turbo*.deb,
+    then any .deb. Windows: prefer gx6-turbo-<ver>-setup.exe, then any
+    gx6-turbo*.exe, then any .exe. Only https download URLs count.
+    Assets may be raw GitHub dicts or normalised {name,url,size}."""
+    target = detect_os(os_name)
+    ext = ".exe" if target == "windows" else ".deb"
+    candidates = []
+    for a in assets or []:
+        if not isinstance(a, dict):
+            continue
+        name = a.get("name") or ""
+        url = a.get("browser_download_url") or a.get("url") or ""
+        if name.lower().endswith(ext) and url.startswith("https://"):
+            try:
+                size = int(a.get("size") or 0)
+            except (TypeError, ValueError):
+                size = 0
+            candidates.append({"name": name, "url": url, "size": size})
+    if not candidates:
+        return None
+    if target == "windows":
+        preferred = re.compile(r"(?i)^gx6-turbo-.+-setup\.exe$")
+    else:
+        preferred = re.compile(r"(?i)^gx6-turbo_.+_all\.deb$")
+    for c in candidates:
+        if preferred.match(c["name"]):
+            return c
+    for c in candidates:
+        if c["name"].lower().startswith("gx6-turbo"):
+            return c
+    return candidates[0]
+
+
+def notes_summary(body, max_lines: int = 8, max_chars: int = 600) -> str:
+    """Short plain-text summary of markdown release notes for the
+    update prompt: headings/bold/code markers stripped, bullets kept."""
+    lines = []
+    for raw in str(body or "").replace("\r\n", "\n").split("\n"):
+        line = raw.strip()
+        line = re.sub(r"^#{1,6}\s*", "", line)
+        line = re.sub(r"^[-*]\s+", "• ", line)
+        line = line.replace("**", "").replace("__", "").replace("`", "")
+        line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line).strip()
+        if line:
+            lines.append(line)
+    if not lines:
+        return ""
+    out = "\n".join(lines[:max_lines])
+    truncated = len(lines) > max_lines
+    if len(out) > max_chars:
+        out = out[:max_chars].rsplit(" ", 1)[0]
+        truncated = True
+    return out + ("\n…" if truncated else "")
+
+
+def parse_release(payload, os_name: str | None = None) -> dict | None:
+    """Parse a GitHub releases/latest payload (dict or JSON text).
+    Returns {tag, version, title, notes, page_url, asset} or None on
+    malformed input / missing or unparseable tag_name."""
+    if isinstance(payload, (str, bytes)):
+        try:
+            payload = json.loads(payload)
+        except (ValueError, UnicodeDecodeError):
+            return None
+    if not isinstance(payload, dict):
+        return None
+    tag = payload.get("tag_name")
+    if not isinstance(tag, str) or version_parts(tag) is None:
+        return None
+    return {
+        "tag": tag,
+        "version": clean_version(tag),
+        "title": str(payload.get("name") or "").strip(),
+        "notes": str(payload.get("body") or "").strip(),
+        "page_url": str(payload.get("html_url") or RELEASES_PAGE_URL),
+        "asset": select_release_asset(payload.get("assets"), os_name),
+    }
+
+
+def fetch_latest_release(timeout: float = UPDATE_FETCH_TIMEOUT_S,
+                         os_name: str | None = None,
+                         opener=None) -> tuple[dict | None, str | None]:
+    """GET releases/latest. Returns (release, None) on success or
+    (None, plain-language error) — offline, rate-limited, no release
+    yet, or unexpected payload. Never raises."""
+    req = urllib.request.Request(UPDATE_API_URL, headers={
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        # GitHub requires a User-Agent; no personal data in it.
+        "User-Agent": f"GX6-Turbo/{VERSION}",
+    })
+    open_url = opener or urllib.request.urlopen
+    try:
+        with open_url(req, timeout=timeout) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 429):
+            return None, ("Couldn't check for updates right now — GitHub "
+                          "is rate-limiting checks from this network. "
+                          "Try again later.")
+        if e.code == 404:
+            return None, "No GX6 Turbo release found on GitHub yet."
+        return None, (f"Couldn't check for updates — GitHub answered "
+                      f"{e.code}. Try again later.")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return None, ("Couldn't check for updates. Check your internet "
+                      "connection and try again.")
+    release = parse_release(body, os_name)
+    if release is None:
+        return None, ("Couldn't check for updates — GitHub sent "
+                      "something unexpected. Try again later.")
+    return release, None
+
+
+def update_state_path() -> Path:
+    """Where the once-a-day check timestamp + last result are cached.
+    GX6_TURBO_UPDATE_STATE overrides it (used by tests)."""
+    override = os.environ.get("GX6_TURBO_UPDATE_STATE")
+    if override:
+        return Path(override)
+    if is_windows():
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home())
+        return base / "GX6" / "Turbo" / "update-check.json"
+    cache = os.environ.get("XDG_CACHE_HOME")
+    base = Path(cache) if cache else Path.home() / ".cache"
+    return base / "gx6-turbo" / "update-check.json"
+
+
+def _read_update_state(path: Path | None = None) -> dict:
+    try:
+        data = json.loads((path or update_state_path()).read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_update_state(state: dict, path: Path | None = None) -> None:
+    try:
+        target = path or update_state_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(state))
+    except OSError:
+        pass  # cache is best-effort; never break the tool over it
+
+
+def update_check_due(state: dict, now: float | None = None,
+                     interval_s: float = UPDATE_CHECK_INTERVAL_S) -> bool:
+    if os.environ.get("GX6_TURBO_NO_UPDATE_CHECK"):
+        return False
+    try:
+        last = float(state.get("last_check") or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    return (now if now is not None else time.time()) - last >= interval_s
+
+
+def format_update_notice(release: dict, current: str = VERSION) -> str:
+    """The 'new version available' message: version, changelog summary
+    from the release notes, and the right installer download link."""
+    lines = [f"GX6 Turbo {release['version']} is available "
+             f"(you have {current})."]
+    summary = notes_summary(release.get("notes", ""))
+    if summary:
+        lines += ["", "What's new:", summary]
+    asset = release.get("asset")
+    if asset:
+        lines += ["", f"Download for your system: {asset['url']}"]
+    lines.append(f"Release page: {release.get('page_url') or RELEASES_PAGE_URL}")
+    lines.append("Run `gx6-turbo check-update` to download it. "
+                 "Nothing is installed automatically.")
+    return "\n".join(lines)
+
+
+class _BackgroundUpdateCheck:
+    """Once-a-day check on a daemon thread. The main command runs
+    first; finish() waits only a few seconds at most (the fetch has a
+    short timeout), then prints a notice to stderr if a newer release
+    exists. Any failure is silent — offline never breaks the tool."""
+
+    def __init__(self):
+        self._result: dict | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        try:
+            if not update_check_due(_read_update_state()):
+                return
+        except Exception:
+            return
+
+        def work():
+            try:
+                release, _err = fetch_latest_release()
+                state = {"last_check": time.time()}
+                if release:
+                    state["latest_version"] = release["version"]
+                _write_update_state(state)
+                self._result = release
+            except Exception:
+                pass  # background check must never break the tool
+
+        self._thread = threading.Thread(target=work, daemon=True,
+                                        name="gx6-turbo-update-check")
+        self._thread.start()
+
+    def finish(self, wait_s: float = UPDATE_FETCH_TIMEOUT_S + 0.5) -> None:
+        if self._thread is None:
+            return
+        self._thread.join(timeout=wait_s)
+        try:
+            if self._result and is_newer(self._result["version"]):
+                print("\n" + format_update_notice(self._result),
+                      file=sys.stderr)
+        except Exception:
+            pass
+
+
+def download_asset(asset: dict, dest_dir, opener=None) -> Path:
+    """Download an installer asset to dest_dir. Written to a .part
+    sibling first and renamed only after a size sanity check, so a
+    half-download is never mistaken for the installer. Returns the
+    final path; raises OSError/ValueError on failure. The file is
+    NOT run — installing stays the user's explicit step."""
+    url = asset.get("url") or ""
+    name = Path(asset.get("name") or "").name
+    if not url.startswith("https://") or not name:
+        raise ValueError("refusing to download: asset has no https URL")
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / name
+    part = dest_dir / (name + ".part")
+    req = urllib.request.Request(url, headers={
+        "User-Agent": f"GX6-Turbo/{VERSION}",
+        "Accept": "application/octet-stream",
+    })
+    open_url = opener or urllib.request.urlopen
+    done = 0
+    try:
+        with open_url(req, timeout=60) as resp, open(part, "wb") as fh:
+            while True:
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+        expected = int(asset.get("size") or 0)
+        if done == 0 or (expected > 0 and done != expected):
+            raise ValueError(f"download incomplete ({done} bytes"
+                             + (f", expected {expected}" if expected else "")
+                             + ") — not keeping it")
+        part.replace(dest)
+    except BaseException:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return dest
+
+
+def run_check_update(download: bool = False, download_dir=None,
+                     input_fn=input, out=None) -> int:
+    """Explicit `gx6-turbo check-update`: live check, plain result,
+    offer to download the right installer. Never auto-installs."""
+    out = out or sys.stdout
+    release, error = fetch_latest_release(timeout=10.0)
+    _write_update_state({"last_check": time.time(),
+                         **({"latest_version": release["version"]}
+                            if release else {})})
+    if error:
+        print(error, file=out)
+        print(f"You have GX6 Turbo {VERSION}. "
+              f"Releases: {RELEASES_PAGE_URL}", file=out)
+        return 1
+    if not is_newer(release["version"]):
+        if compare_versions(release["version"], VERSION) == 0:
+            print(f"You're up to date — GX6 Turbo {VERSION} is the "
+                  f"latest release.", file=out)
+        else:
+            print(f"You're up to date — GX6 Turbo {VERSION} is newer "
+                  f"than the latest published release "
+                  f"({release['version']}).", file=out)
+        return 0
+    print(format_update_notice(release), file=out)
+    asset = release.get("asset")
+    if not asset:
+        print("No installer for your system is attached to that release "
+              "yet — use the release page above.", file=out)
+        return 0
+    want = download
+    if not want and sys.stdin.isatty():
+        try:
+            answer = input_fn(f"Download {asset['name']} now? [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        want = answer.strip().lower() in ("y", "yes")
+    if not want:
+        print("Not downloaded. Run `gx6-turbo check-update --download` "
+              "when you're ready.", file=out)
+        return 0
+    dest_dir = Path(download_dir) if download_dir else (
+        Path.home() / "Downloads"
+        if (Path.home() / "Downloads").is_dir() else Path.cwd())
+    try:
+        saved = download_asset(asset, dest_dir)
+    except Exception as e:  # network, disk, size mismatch — say so plainly
+        print(f"Download failed: {e}", file=out)
+        print(f"Get it manually: {asset['url']}", file=out)
+        return 1
+    print(f"Downloaded: {saved}", file=out)
+    if is_windows():
+        print("To install: double-click that file. It is not "
+              "code-signed yet, so Windows SmartScreen may warn — "
+              "choose 'More info → Run anyway' only if you trust it, "
+              "and verify it against SHA256SUMS.txt on the release "
+              "page. GX6 Turbo never installs updates by itself.",
+              file=out)
+    else:
+        print(f"To install: sudo apt install ./{saved.name}  "
+              f"(from {saved.parent})", file=out)
+        print("Verify it against SHA256SUMS.txt on the release page. "
+              "GX6 Turbo never installs updates by itself.", file=out)
+    return 0
+
+
+# Embedded fallback so `gx6-turbo changelog` always shows something,
+# even when CHANGELOG.md isn't installed next to the script.
+BUNDLED_CHANGELOG = f"""GX6 Turbo {VERSION} — changelog (summary)
+
+v1.2.0 — update check + changelog
+  • Checks GitHub Releases for a newer version at most once a day in
+    the background (short timeout, silent offline; set
+    GX6_TURBO_NO_UPDATE_CHECK=1 to turn it off).
+  • New commands: gx6-turbo check-update [--download], --version,
+    gx6-turbo changelog. Updates are offered with the release notes
+    and the right .deb/.exe link — never installed automatically.
+  • RELEASING.md documents the exact publish flow (tag, assets,
+    SHA256SUMS) so every release reaches the updater.
+
+Full changelog: {CHANGELOG_URL}
+"""
+
+
+def changelog_text() -> str:
+    """Bundled CHANGELOG.md if installed next to the script (or in the
+    .deb doc dir / current folder), else the embedded summary."""
+    here = Path(__file__).resolve().parent
+    for candidate in (here / "CHANGELOG.md",
+                      # .deb layout: /usr/share/gx6-turbo/gx6_turbo.py,
+                      # docs in /usr/share/doc/gx6-turbo/
+                      here.parent / "doc" / "gx6-turbo" / "CHANGELOG.md",
+                      Path.cwd() / "CHANGELOG.md"):
+        try:
+            if candidate.is_file():
+                return candidate.read_text(errors="replace")
+        except OSError:
+            continue
+    return BUNDLED_CHANGELOG
+
+
+# --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------
 
@@ -691,7 +1122,17 @@ def _hw_from_args(args) -> Hardware:
 
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="gx6-turbo", description=__doc__)
-    sub = p.add_subparsers(dest="cmd", required=True)
+    p.add_argument("--version", action="version",
+                   version=f"GX6 Turbo {VERSION} — created by GeniusX6 "
+                           f"(Adhip Pandey)")
+    p.add_argument("--check-update", action="store_true",
+                   help="check GitHub Releases for a newer GX6 Turbo")
+    p.add_argument("--download", action="store_true",
+                   help="with --check-update: download the installer "
+                        "without asking (it is never run automatically)")
+    p.add_argument("--changelog", action="store_true",
+                   help="show the changelog")
+    sub = p.add_subparsers(dest="cmd")
     sp = sub.add_parser("profile", help="detect GPUs/RAM/CPU")
     sp.add_argument("--reference", action="store_true", help="reference dual-3050 PC")
     sp.add_argument("--os", choices=["auto", "linux", "windows"], default="auto",
@@ -716,7 +1157,44 @@ def main(argv=None) -> int:
     sp.add_argument("--model", default="qwen2.5:14b")
     sp.add_argument("--mock", action="store_true")
     sub.add_parser("explain", help="simple-English explanation")
+    sp = sub.add_parser("check-update",
+                        help="check for a newer GX6 Turbo on GitHub")
+    sp.add_argument("--download", action="store_true",
+                    help="download the installer without asking "
+                         "(never run automatically)")
+    sp.add_argument("--download-dir",
+                    help="folder to download into (default: ~/Downloads)")
+    sub.add_parser("changelog", help="show the changelog")
+    sub.add_parser("version", help="show the GX6 Turbo version")
     args = p.parse_args(argv)
+
+    if args.check_update:
+        return run_check_update(download=args.download)
+    if args.changelog or args.cmd == "changelog":
+        print(changelog_text())
+        return 0
+    if args.cmd == "version":
+        print(f"GX6 Turbo {VERSION} — created by GeniusX6 (Adhip Pandey)")
+        return 0
+    if args.cmd == "check-update":
+        return run_check_update(download=args.download,
+                                download_dir=args.download_dir)
+    if not args.cmd:
+        p.print_help()
+        return 2
+
+    # Normal run: throttled background update check (once a day, short
+    # timeout, silent offline). Notice goes to stderr so JSON output
+    # on stdout stays clean.
+    update_check = _BackgroundUpdateCheck()
+    update_check.start()
+    try:
+        return _run_command(args)
+    finally:
+        update_check.finish()
+
+
+def _run_command(args) -> int:
 
     if args.cmd == "profile":
         hw = _hw_from_args(args)
