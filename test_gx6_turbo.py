@@ -15,11 +15,17 @@ from gx6_turbo import (GPU, Hardware, reference_hardware, parse_nvidia_smi,
                        model_size_gb, speed_ceiling_tok_s, quant_bytes,
                        detect_os, is_windows, nvidia_smi_candidates,
                        parse_powershell_ram_bytes,
-                       VERSION, version_parts, clean_version,
+                       VERSION, DISPLAY_NAME, FORMER_NAME, COMMAND,
+                       version_parts, clean_version,
                        compare_versions, is_newer, select_release_asset,
                        notes_summary, parse_release, fetch_latest_release,
                        update_check_due, format_update_notice,
-                       download_asset, run_check_update, changelog_text)
+                       download_asset, run_check_update, changelog_text,
+                       GX_COLORS, render_card, render_table, format_status,
+                       format_empty, format_error, format_loading, TIPS,
+                       maybe_show_tip, about_text, explain_text,
+                       render_profile, render_experts, render_bench,
+                       gui_text_for, profile_dict)
 
 HW = reference_hardware()  # RTX 3050 6GB + 8GB, 32GB RAM
 
@@ -183,17 +189,17 @@ class TestWindows(unittest.TestCase):
 
 
 RELEASE_JSON = {
-    "tag_name": "v1.3.0",
-    "name": "GX6 Turbo 1.3.0",
+    "tag_name": "v1.4.0",
+    "name": "Boost GX6 1.4.0",
     "body": "## What's new\n\n- **Update check** built in\n- Faster `plan`\n",
-    "html_url": "https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.3.0",
+    "html_url": "https://github.com/Geniusx6techtips/gx6-turbo/releases/tag/v1.4.0",
     "assets": [
         {"name": "SHA256SUMS.txt", "size": 200,
          "browser_download_url": "https://github.com/x/SHA256SUMS.txt"},
-        {"name": "gx6-turbo-1.3.0-setup.exe", "size": 123456,
-         "browser_download_url": "https://github.com/x/gx6-turbo-1.3.0-setup.exe"},
-        {"name": "gx6-turbo_1.3.0_all.deb", "size": 23456,
-         "browser_download_url": "https://github.com/x/gx6-turbo_1.3.0_all.deb"},
+        {"name": "gx6-turbo-1.4.0-setup.exe", "size": 123456,
+         "browser_download_url": "https://github.com/x/gx6-turbo-1.4.0-setup.exe"},
+        {"name": "gx6-turbo_1.4.0_all.deb", "size": 23456,
+         "browser_download_url": "https://github.com/x/gx6-turbo_1.4.0_all.deb"},
     ],
 }
 
@@ -224,11 +230,11 @@ class TestUpdaterVersions(unittest.TestCase):
 class TestUpdaterReleaseParsing(unittest.TestCase):
     def test_parse_release_picks_platform_asset(self):
         linux = parse_release(RELEASE_JSON, os_name="linux")
-        self.assertEqual(linux["version"], "1.3.0")
-        self.assertEqual(linux["asset"]["name"], "gx6-turbo_1.3.0_all.deb")
+        self.assertEqual(linux["version"], "1.4.0")
+        self.assertEqual(linux["asset"]["name"], "gx6-turbo_1.4.0_all.deb")
         windows = parse_release(json.dumps(RELEASE_JSON), os_name="windows")
         self.assertEqual(windows["asset"]["name"],
-                         "gx6-turbo-1.3.0-setup.exe")
+                         "gx6-turbo-1.4.0-setup.exe")
         self.assertIn("Update check", notes_summary(linux["notes"]))
 
     def test_parse_release_rejects_garbage(self):
@@ -240,9 +246,9 @@ class TestUpdaterReleaseParsing(unittest.TestCase):
     def test_asset_selection_rules(self):
         assets = RELEASE_JSON["assets"]
         self.assertEqual(select_release_asset(assets, "linux")["name"],
-                         "gx6-turbo_1.3.0_all.deb")
+                         "gx6-turbo_1.4.0_all.deb")
         self.assertEqual(select_release_asset(assets, "windows")["name"],
-                         "gx6-turbo-1.3.0-setup.exe")
+                         "gx6-turbo-1.4.0-setup.exe")
         # No installer for the platform -> None, never the wrong one.
         self.assertIsNone(select_release_asset(assets[:1], "linux"))
         self.assertIsNone(select_release_asset([], "windows"))
@@ -262,10 +268,10 @@ class TestUpdaterReleaseParsing(unittest.TestCase):
 
     def test_notice_shows_version_notes_and_link(self):
         release = parse_release(RELEASE_JSON, os_name="linux")
-        notice = format_update_notice(release, current="1.2.0")
-        self.assertIn("1.3.0 is available (you have 1.2.0)", notice)
+        notice = format_update_notice(release, current="1.3.0")
+        self.assertIn("1.4.0 is available (you have 1.3.0)", notice)
         self.assertIn("Update check", notice)
-        self.assertIn("gx6-turbo_1.3.0_all.deb", notice)
+        self.assertIn("gx6-turbo_1.4.0_all.deb", notice)
         self.assertIn("Nothing is installed automatically", notice)
 
 
@@ -284,14 +290,14 @@ class TestUpdaterNetwork(unittest.TestCase):
             json.dumps(RELEASE_JSON).encode())
         release, error = fetch_latest_release(os_name="linux", opener=ok)
         self.assertIsNone(error)
-        self.assertEqual(release["version"], "1.3.0")
+        self.assertEqual(release["version"], "1.4.0")
 
         def http_error(code):
             def opener(req, timeout=None):
                 raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
             return opener
         for code, needle in ((403, "rate-limiting"), (429, "rate-limiting"),
-                             (404, "No GX6 Turbo release")):
+                             (404, "No Boost GX6 release")):
             release, error = fetch_latest_release(opener=http_error(code))
             self.assertIsNone(release)
             self.assertIn(needle, error)
@@ -304,18 +310,21 @@ class TestUpdaterNetwork(unittest.TestCase):
 
     def test_check_due_throttle_and_opt_out(self):
         now = 1_000_000.0
-        self.assertTrue(update_check_due({}, now=now))
-        self.assertFalse(update_check_due({"last_check": now - 3600}, now=now))
-        self.assertTrue(update_check_due(
-            {"last_check": now - 25 * 3600}, now=now))
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GX6_TURBO_NO_UPDATE_CHECK", None)
+            self.assertTrue(update_check_due({}, now=now))
+            self.assertFalse(update_check_due(
+                {"last_check": now - 3600}, now=now))
+            self.assertTrue(update_check_due(
+                {"last_check": now - 25 * 3600}, now=now))
         with mock.patch.dict(os.environ,
                              {"GX6_TURBO_NO_UPDATE_CHECK": "1"}):
             self.assertFalse(update_check_due({}, now=now))
 
     def test_download_asset_size_checked(self):
         payload = b"x" * 1000
-        asset = {"name": "gx6-turbo_1.3.0_all.deb", "size": len(payload),
-                 "url": "https://github.com/x/gx6-turbo_1.3.0_all.deb"}
+        asset = {"name": "gx6-turbo_1.4.0_all.deb", "size": len(payload),
+                 "url": "https://github.com/x/gx6-turbo_1.4.0_all.deb"}
         with tempfile.TemporaryDirectory() as tmp:
             saved = download_asset(
                 asset, tmp,
@@ -355,11 +364,11 @@ class TestUpdaterNetwork(unittest.TestCase):
                                   return_value=(newer, None)), \
                 mock.patch.object(gx6_turbo, "download_asset",
                                   return_value=Path(tmp) /
-                                  "gx6-turbo_1.3.0_all.deb") as dl:
+                                  "gx6-turbo_1.4.0_all.deb") as dl:
             out = io.StringIO()
             # No --download and not a tty in tests: offers, downloads nothing.
             self.assertEqual(run_check_update(out=out), 0)
-            self.assertIn("1.3.0 is available", out.getvalue())
+            self.assertIn("1.4.0 is available", out.getvalue())
             dl.assert_not_called()
             # Explicit --download: downloads, prints install step, runs nothing.
             out = io.StringIO()
@@ -376,3 +385,148 @@ class TestUpdaterNetwork(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDesignSystem(unittest.TestCase):
+    """v1.3 GX design system: cards/tables/states/a11y/tips/about/GUI."""
+
+    def setUp(self):
+        gx6_turbo._PLAIN = False
+        gx6_turbo._NO_COLOR = False
+
+    def tearDown(self):
+        gx6_turbo._PLAIN = False
+        gx6_turbo._NO_COLOR = False
+
+    def test_version_is_130(self):
+        self.assertEqual(VERSION, "1.3.0")
+
+    def test_display_name_boost_gx6_alias_note(self):
+        # v1.3.0 rename: display name only, same app.
+        self.assertEqual(DISPLAY_NAME, "Boost GX6")
+        self.assertEqual(FORMER_NAME, "GX6 Turbo")
+        about = about_text()
+        self.assertIn("About Boost GX6 1.3.0", about)
+        self.assertIn("Formerly", about)
+        self.assertIn("GX6 Turbo", about)          # alias note
+        self.assertIn("stays gx6-turbo", about)
+        self.assertIn("GeniusX6 (Adhip Pandey)", about)  # credit stays
+        self.assertIn("Boost GX6 in simple English", explain_text())
+        self.assertIn("About Boost GX6", gui_text_for("about"))
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out):
+            self.assertEqual(gx6_turbo.main(["version"]), 0)
+        self.assertIn("Boost GX6 1.3.0", out.getvalue())
+        self.assertIn("GeniusX6 (Adhip Pandey)", out.getvalue())
+
+    def test_command_repo_and_updater_assets_unchanged(self):
+        # Identifiers installed copies/updater depend on do not rename.
+        self.assertEqual(COMMAND, "gx6-turbo")
+        self.assertIn("Geniusx6techtips/gx6-turbo",
+                      gx6_turbo.UPDATE_API_URL)
+        self.assertIn("Geniusx6techtips/gx6-turbo",
+                      gx6_turbo.RELEASES_PAGE_URL)
+        linux = parse_release(RELEASE_JSON, os_name="linux")
+        windows = parse_release(RELEASE_JSON, os_name="windows")
+        self.assertEqual(linux["asset"]["name"],
+                         "gx6-turbo_1.4.0_all.deb")
+        self.assertEqual(windows["asset"]["name"],
+                         "gx6-turbo-1.4.0-setup.exe")
+        notice = format_update_notice(linux, current="1.3.0")
+        self.assertIn("Boost GX6 1.4.0 is available", notice)
+        self.assertIn("gx6-turbo check-update", notice)
+
+    def test_gx_palette_matches_banner(self):
+        self.assertEqual(GX_COLORS["gx-black"], "#070A12")
+        self.assertEqual(GX_COLORS["red"], "#E8262D")
+        self.assertEqual(GX_COLORS["amber"], "#FACC15")
+
+    def test_card_and_table(self):
+        card = render_card("Title", rows=[("Key", "value")],
+                           sections=[("Head", ["line"])], footer="foot")
+        self.assertIn("Title", card)
+        self.assertIn("Key", card)
+        self.assertIn("╭", card)
+        table = render_table(["A", "B"], [["1", "22"], ["333", "4"]])
+        self.assertIn("333", table)
+        self.assertIn("EMPTY", render_table(["A"], []))
+
+    def test_plain_mode_is_ascii_and_labelled(self):
+        gx6_turbo._PLAIN = True
+        card = render_card("T — x", rows=[("K", "a — b …")])
+        card.encode("ascii")  # raises if any non-ASCII slips through
+        self.assertNotIn("╭", card)
+        self.assertTrue(format_status("ok", "done").startswith("[OK]"))
+        self.assertTrue(format_error("bad").startswith("[ERROR]"))
+        self.assertTrue(format_empty("none").startswith("[EMPTY]"))
+        self.assertTrue(format_loading("wait").startswith("[...]"))
+
+    def test_status_never_colour_alone(self):
+        for kind, label in (("ok", "OK:"), ("warn", "WARNING:"),
+                            ("error", "ERROR:"), ("empty", "EMPTY:")):
+            self.assertIn(label, format_status(kind, "msg"))
+
+    def test_no_colour_env(self):
+        fake_tty = mock.Mock()
+        fake_tty.isatty.return_value = True
+        with mock.patch.dict(os.environ, {"NO_COLOR": "1"}):
+            self.assertFalse(gx6_turbo.colour_enabled(fake_tty))
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(gx6_turbo.colour_enabled(fake_tty))
+            self.assertFalse(gx6_turbo.colour_enabled(io.StringIO()))
+
+    def test_one_time_tip_shows_once(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ,
+                                {"GX6_TURBO_TIPS_STATE":
+                                 str(Path(tmp) / "tips.json")}):
+            os.environ.pop("GX6_TURBO_NO_TIPS", None)
+            out = io.StringIO()
+            self.assertTrue(maybe_show_tip("plan", stream=out, force=True))
+            self.assertIn("TIP", out.getvalue())
+            out2 = io.StringIO()
+            self.assertFalse(maybe_show_tip("plan", stream=out2))
+            self.assertEqual(out2.getvalue(), "")
+            with mock.patch.dict(os.environ, {"GX6_TURBO_NO_TIPS": "1"}):
+                self.assertFalse(maybe_show_tip("bench", stream=io.StringIO(),
+                                                force=True))
+
+    def test_about_and_explain(self):
+        about = about_text()
+        self.assertIn("GeniusX6 (Adhip Pandey)", about)
+        self.assertIn("MIT", about)
+        self.assertIn("not affiliated", about)
+        self.assertIn("physics", explain_text())
+
+    def test_renderers_and_empty_gpu_state(self):
+        self.assertIn("RTX 3050", render_profile(HW))
+        empty = render_profile(Hardware(gpus=[], ram_gb=16.0))
+        self.assertIn("EMPTY", empty)
+        self.assertIn("No NVIDIA GPU", empty)
+        self.assertIn("Hit rate", render_experts(simulate_expert_cache()))
+        bench = render_bench(bench_endpoint("http://x", "m", mock=True))
+        self.assertIn("mock", bench)
+        self.assertIn("Run 1", bench)
+
+    def test_gui_text_headless_and_bad_action(self):
+        self.assertIn("About Boost GX6", gui_text_for("about"))
+        self.assertIn("simple English", gui_text_for("explain"))
+        with self.assertRaises(ValueError):
+            gui_text_for("banana")
+
+    def test_cli_json_still_machine_readable_and_errors_clean(self):
+        with mock.patch.dict(os.environ,
+                             {"GX6_TURBO_NO_UPDATE_CHECK": "1",
+                              "GX6_TURBO_NO_TIPS": "1"}):
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                rc = gx6_turbo.main(["profile", "--reference", "--json"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out.getvalue())["total_vram_gb"],
+                             14.0)
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc = gx6_turbo.main(["plan", "--model", "banana"])
+            self.assertEqual(rc, 2)
+            self.assertIn("ERROR:", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())

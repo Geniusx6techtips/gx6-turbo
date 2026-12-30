@@ -1,7 +1,76 @@
 # Changelog
 
-All notable changes to GX6 Turbo. Speeds quoted are estimates unless marked
+All notable changes to Boost GX6 (formerly GX6 Turbo — same app,
+new name from v1.3.0; the `gx6-turbo` command, repository and
+installer filenames are unchanged). Entries before v1.3.0 keep the
+old name, as released. Speeds quoted are estimates unless marked
 "measured".
+
+## v1.3.0 — 2026-12-30
+
+New name, same app — plus GX design system polish across CLI, GUI,
+docs and banner. Same engine, same updater — nothing about planning,
+routing, simulation, benchmarking or update behaviour changed.
+Created by GeniusX6 (Adhip Pandey).
+
+### Added
+- **New name: Boost GX6** (formerly GX6 Turbo). Display name only:
+  titles, GUI, README, banner, changelog and release notes now say
+  Boost GX6. The command stays `gx6-turbo`, and the repository
+  (`Geniusx6techtips/gx6-turbo`), package name and installer
+  filenames (`gx6-turbo_1.3.0_all.deb`,
+  `gx6-turbo-1.3.0-setup.exe`) are unchanged, so the updater,
+  settings and scripts keep working. Icon and GeniusX6 credit
+  unchanged.
+- **Desktop GUI:** `gx6-turbo gui` opens a GX-styled window (stdlib
+  Tkinter; `python3-tk` on Linux, recommended by the `.deb`). Profile,
+  Plan, Explain, Changelog and About buttons run the exact same code
+  as the CLI, with labelled WORKING / OK / ERROR status, an empty
+  state before the first action, and a plain error message (never a
+  crash) if Tkinter or a display is missing. The Linux desktop
+  launcher now opens the GUI, with right-click actions for profile,
+  explain, about and check-update.
+- **Consistent output cards and tables:** profile, plan, experts,
+  route, bench, explain and about share one card layout; GPUs and
+  benchmark runs are aligned tables. Copy-paste commands print in
+  full below the plan card, never truncated.
+- **Labelled states:** loading spinner on slow steps (stderr only),
+  `EMPTY:` state when no GPU/runs are found (with next step),
+  `WARNING:` when the reference PC is substituted, and clean
+  `ERROR:` messages with a hint instead of tracebacks.
+- **Accessibility:** status is never colour alone (OK / NOTE /
+  WARNING / ERROR in words). `--plain` / `GX6_TURBO_PLAIN=1` gives
+  ASCII-only output for screen readers; `--no-color`, `NO_COLOR` and
+  `GX6_TURBO_NO_COLOR=1` disable colour.
+- **One-time tips:** each command shows its tip once, then never
+  again (stderr, terminal only). `gx6-turbo tips` reviews them,
+  `gx6-turbo tips --reset` re-arms them, `GX6_TURBO_NO_TIPS=1`
+  turns them off.
+- **`gx6-turbo about`** (also `--about`): version, credit, MIT
+  licence, artwork provenance, links and trademark notes in one card.
+- **`--json` / `--card`** on profile/experts/bench. Piped output is
+  still JSON exactly as before, so scripts keep working; a terminal
+  gets the card view.
+- Banner regenerated with the v1.3 CLI + GUI chip; design tokens
+  (`GX_COLORS`) are shared between the app and
+  `assets/generate_banner.py`. Screenshots/renders in
+  `screenshots-v1.3/`.
+- 13 new unit tests (new-name/alias + unchanged command/assets,
+  design system, plain/ASCII mode, NO_COLOR,
+  one-time tips, about/explain, renderers, empty-GPU state, GUI text,
+  CLI JSON + clean errors) — 46 tests total, all passing.
+
+### Honest limits
+- The GUI is a front end to the same planner — it does not run
+  models itself, and plan speeds are still estimates to verify with
+  `gx6-turbo bench`.
+- Windows: `install.ps1` is updated for v1.3.0 (GUI included), but
+  the v1.3.0 `.exe` installer is not built yet — no Windows
+  cross-compiler was available on the build machine, and a stale
+  installer is never shipped as a new version. Windows remains
+  unit-tested rather than measured on real Windows hardware.
+- Updates still only notify and (with your yes) download; the
+  installer is never run automatically.
 
 ## v1.2.0 — 2026-12-29
 

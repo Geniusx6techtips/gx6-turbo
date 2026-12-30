@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# GX6 Turbo installer — user-space only, no sudo, deletes nothing.
+# Boost GX6 1.3.0 installer (formerly GX6 Turbo — same app, new name;
+# command gx6-turbo and install paths unchanged) — user-space only,
+# no sudo, deletes nothing.
 # Created by GeniusX6 (Adhip Pandey).
 #
 # Works both ways:
@@ -8,6 +10,7 @@
 # Safe to re-run: it just refreshes the same two files and the launcher.
 set -euo pipefail
 
+VERSION="1.3.0"
 RAW="https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main"
 DEST="${HOME}/.local/share/gx6/turbo"
 BIN="${HOME}/.local/bin"
@@ -44,8 +47,10 @@ cat > "$BIN/gx6-turbo" <<EOF
 exec python3 "$DEST/gx6_turbo.py" "\$@"
 EOF
 chmod +x "$BIN/gx6-turbo"
-echo "GX6 Turbo installed: $BIN/gx6-turbo"
-echo "Try: gx6-turbo explain"
+echo "Boost GX6 $VERSION installed (formerly GX6 Turbo; command unchanged): $BIN/gx6-turbo"
+echo "Try: gx6-turbo gui        (desktop window)"
+echo "     gx6-turbo explain"
+echo "     gx6-turbo about"
 echo "     gx6-turbo check-update"
 echo "     gx6-turbo plan --model qwen3:30b-a3b"
 case ":$PATH:" in

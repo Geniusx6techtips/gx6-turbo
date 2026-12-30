@@ -1,37 +1,43 @@
 <p align="center">
-  <img src="assets/banner.png" alt="GX6 Turbo — run a bigger LLM on the GPU you already own. Measured on dual RTX 3050: Qwen2.5 14B dense 20.0 tok/s, Qwen3 30B-A3B MoE 38.1 tok/s." width="100%">
+  <img src="assets/banner.png" alt="Boost GX6 v1.3, CLI and GUI — run a bigger LLM on the GPU you already own. Measured on dual RTX 3050: Qwen3 30B-A3B MoE 38.1 tok/s." width="100%">
 </p>
 
 <p align="center">
-  <img alt="Version 1.2" src="https://img.shields.io/badge/version-1.2-E8262D">
+  <img alt="Version 1.3" src="https://img.shields.io/badge/version-1.3-E8262D">
   <img alt="Platform: Linux and Windows" src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-11161F">
   <img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-22C55E">
   <img alt="Python, standard library only" src="https://img.shields.io/badge/Python-stdlib%20only-38BDF8">
   <img alt="Measured 38.1 tokens per second on dual RTX 3050" src="https://img.shields.io/badge/measured-38.1%20tok%2Fs-22C55E">
 </p>
 
-# GX6 Turbo
+# Boost GX6
 
 **Run a bigger LLM on the GPU you already own — as fast as physics allows.**
 
 Created by GeniusX6 (Adhip Pandey).
 
-> GX6 Turbo by GeniusX6 (Adhip Pandey) is an independent, unofficial
+> **Same app, new name: Boost GX6** (formerly GX6 Turbo, renamed in
+> v1.3.0). The command stays `gx6-turbo`, and the repository,
+> package and installer filenames (`gx6-turbo_1.3.0_all.deb`,
+> `gx6-turbo-1.3.0-setup.exe`) are unchanged — so updates, settings
+> and scripts keep working exactly as before. Same icon, same credit.
+
+> Boost GX6 by GeniusX6 (Adhip Pandey) is an independent, unofficial
 > app. It is not affiliated with, endorsed by, or sponsored by
 > Microsoft, NVIDIA, the Ollama project, or the llama.cpp project.
 > All product and company names are trademarks of their respective
 > owners and are used only to describe compatibility.
 
 <p align="center">
-  <img src="assets/icon.png" alt="GX6 Turbo icon" width="128">
+  <img src="assets/icon.png" alt="Boost GX6 icon (same icon as GX6 Turbo)" width="128">
 </p>
 
 **Jump to:** [The honest physics](#the-honest-physics) ·
-[What v1 does](#what-v1-does) · [Quickstart](#quickstart) ·
+[What v1 does](#what-v1-does) · [Design, output & accessibility](#design-output-and-accessibility) · [Quickstart](#quickstart) ·
 [Honest limits](#honest-limits) · [Roadmap](#roadmap-v1--v4) ·
 [FAQ](#faq) · [Measured results](#measured-on-adhips-dual-rtx-3050-26-dec-2026)
 
-GX6 Turbo is a small Linux and Windows layer (Python, standard library
+Boost GX6 is a small Linux and Windows layer (Python, standard library
 only) that sits between you and your local inference engine (llama.cpp /
 Ollama). It profiles your hardware, picks the best strategy for a model,
 prints the exact commands to run it, routes easy jobs away from the big
@@ -43,7 +49,7 @@ for any single- or dual-GPU Linux or Windows machine with RAM and an SSD.
 
 | Platform | Status | Installer | Commands printed |
 |---|---|---|---|
-| Linux | v1.0, measured on reference PC | **`.deb` installer** or `bash install.sh` | bash |
+| Linux | measured on reference PC; v1.3 adds the desktop GUI | **`.deb` installer** or `bash install.sh` | bash |
 | Windows | **new in v1.1** — unit-tested, not yet measured on real Windows hardware; please report issues | **`.exe` installer** or `.\install.ps1` (no admin) | PowerShell (`$env:` vars, `llama-server.exe`) |
 
 The strategy maths is identical on both platforms — llama.cpp flags are the
@@ -95,7 +101,7 @@ pattern clearly:
 - Llama 3.1 70B (dense) generates at roughly **2.7 tokens/sec** on the same box.
 
 Same machine, wildly different speed. The lesson: **big memory plus expert
-chunks beats raw GPU power.** GX6 Turbo applies the same thinking to hardware
+chunks beats raw GPU power.** Boost GX6 applies the same thinking to hardware
 people already own — RAM as the warehouse, VRAM as the hot cache, SSD for
 cold storage. Sources:
 [DGX Spark specs and benchmarks](https://neoxis.ai/blog/nvidia-dgx-spark/) ·
@@ -114,11 +120,50 @@ cold storage. Sources:
 | `gx6-turbo explain` | The whole idea in simple English |
 | `gx6-turbo check-update [--download]` | Check GitHub Releases for a newer version; optionally download the right installer (never run automatically) |
 | `gx6-turbo changelog` / `--version` | Show the changelog / version |
+| `gx6-turbo gui` | Desktop window (GX design system, same engine; needs Tkinter — standard Python, `python3-tk` on Linux) |
+| `gx6-turbo about` | Version, credit, licence, links and trademark notes in one card |
+| `gx6-turbo tips [--reset]` | Review or reset the one-time tips |
 
 All speed numbers the tool prints are **estimates** from the physics formula
 above, with a 75% efficiency factor and clearly-labelled fudge factors where
 real behaviour is hard to model (e.g. MoE offload). Always measure with
 `gx6-turbo bench` on your own machine.
+
+## Design, output and accessibility
+
+v1.3 applies one **GX design system** across the CLI, the desktop GUI,
+these docs and the banner: gx-black (`#070A12`) background, surface
+cards (`#11161F`), GX red (`#E8262D`) accent, amber (`#FACC15`) for
+warnings/estimates, green (`#22C55E`) for measured/OK, sky (`#38BDF8`)
+for info. The tokens live in `GX_COLORS` in `gx6_turbo.py` and are
+mirrored in `assets/generate_banner.py`.
+
+- **Consistent cards and tables.** `profile`, `plan`, `experts`,
+  `route`, `bench`, `explain` and `about` all render the same card
+  layout; GPUs and benchmark runs render as aligned tables. Copy-paste
+  commands are printed in full below the plan card, never truncated.
+- **Machine output unchanged.** On a terminal you get the card view;
+  piped `profile` / `experts` / `bench` output is still JSON exactly
+  as before. `--json` and `--card` force either view.
+- **Labelled states, never colour alone.** Loading (`WORKING:` spinner
+  on slow steps, stderr only), empty (`EMPTY:` — e.g. no GPU found,
+  with what to do next), warning, error (plain message + hint, no
+  traceback) and OK states are always written in words; colour is
+  only decoration on top.
+- **Accessibility.** `--plain` (or `GX6_TURBO_PLAIN=1`) gives
+  ASCII-only output with no box-drawing for screen readers and dumb
+  terminals. `--no-color`, `NO_COLOR` and `GX6_TURBO_NO_COLOR=1` all
+  disable colour. The GUI uses text labels for every action and
+  status, a visible keyboard starting point, and high-contrast
+  GX colours.
+- **One-time tips.** Each command shows its tip once, then never
+  again (stored next to the update-check cache; stderr only, so JSON
+  stays clean). Review them with `gx6-turbo tips`, reset with
+  `gx6-turbo tips --reset`, or turn them off with
+  `GX6_TURBO_NO_TIPS=1`.
+
+Screenshots / renders of the v1.3 CLI cards and GUI are in
+[`screenshots-v1.3/`](screenshots-v1.3/).
 
 ## Example: dual RTX 3050 (6GB + 8GB), 32GB RAM
 
@@ -188,19 +233,20 @@ if you want to read it first; it only writes to
 
 Grab the installer for your system from the
 [latest release](https://github.com/Geniusx6techtips/gx6-turbo/releases/latest)
-(v1.2.0):
+(v1.3.0):
 
 - **Linux (Debian/Ubuntu):**
-  [gx6-turbo_1.2.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.2.0/gx6-turbo_1.2.0_all.deb)
+  [gx6-turbo_1.3.0_all.deb](https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.3.0/gx6-turbo_1.3.0_all.deb)
   ```sh
-  curl -LO https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.2.0/gx6-turbo_1.2.0_all.deb
-  sudo apt install ./gx6-turbo_1.2.0_all.deb
+  curl -LO https://github.com/Geniusx6techtips/gx6-turbo/releases/download/v1.3.0/gx6-turbo_1.3.0_all.deb
+  sudo apt install ./gx6-turbo_1.3.0_all.deb
   gx6-turbo explain
   ```
-- **Windows:** use the PowerShell one-liner above for v1.2.0 — the
-  v1.2.0 `.exe` installer is not attached to the release yet (no
+- **Windows:** use the PowerShell one-liner above for v1.3.0 — the
+  v1.3.0 `.exe` installer is not attached to the release yet (no
   Windows cross-compiler was available on the build machine; a stale
-  installer is never shipped as a new version). When attached, the
+  installer is never shipped as a new version). `install.ps1` is
+  updated for v1.3.0 and installs the same code, GUI included. When attached, the
   `.exe` installs per-user to `%LOCALAPPDATA%\GX6\Turbo` (no admin),
   adds `gx6-turbo` to your user PATH, and registers an uninstaller in
   Settings → Apps. You still need Python 3.10+ from
@@ -217,7 +263,7 @@ The full publish flow is in [`RELEASING.md`](RELEASING.md).
 
 ### Updating
 
-Since v1.2.0, GX6 Turbo checks GitHub Releases for a newer version
+Since v1.2.0, Boost GX6 (then called GX6 Turbo) checks GitHub Releases for a newer version
 at most once a day on normal runs — in the background, short
 timeout, silent when offline, and it never installs anything by
 itself. When an update exists it shows the new version, a summary
@@ -281,19 +327,20 @@ Windows notes:
 
 Requires Python 3.10+. No third-party dependencies. You also need an
 inference engine to actually run models — [llama.cpp](https://github.com/ggml-org/llama.cpp)
-or [Ollama](https://ollama.com) — GX6 Turbo prints the commands for both.
+or [Ollama](https://ollama.com) — Boost GX6 prints the commands for both.
 
-Example plan output:
+Example plan output (v1.3 card view; commands follow in full):
 
 ```
-Model: Qwen3 30B-A3B (MoE)  (30.5B total, 3.3B active/token)  quant=q4_k_m
-Hardware: [('NVIDIA GeForce RTX 3050', 6.0), ('NVIDIA GeForce RTX 3050', 8.0)] RAM 32.0GB
-Strategy : MoE-expert-offload
-Verdict  : MoE: only a few expert sections wake per token. Keep attention +
-           hot experts in VRAM, cold experts in RAM (--cpu-moe). Big brain,
-           small active bytes per token.
-Model    : 18.3 GB on disk/VRAM, ~1.98 GB read per token
-Est speed: ~39 tokens/sec (rough estimate, warm; measure with `gx6-turbo bench`)
+╭─ Boost GX6 plan ─────────────────────────────────────────────────────╮
+│ Strategy    MoE-expert-offload                                       │
+│ Verdict     MoE: only a few expert sections wake per token. Keep     │
+│             attention + hot experts in VRAM, cold experts in RAM     │
+│             (--cpu-moe). Big brain, small active bytes per token.    │
+│ Model       18.3 GB on disk/VRAM, ~1.98 GB read per token            │
+│ Est. speed  ~39 tokens/sec (estimate, warm — measure with `gx6-turbo │
+│             bench`)                                                  │
+╰──────────────────────────────────────────────────────────────────────╯
 ```
 
 ## Flags used
@@ -338,7 +385,13 @@ build.
   README). **v1.1 adds Windows support** — cross-platform profiler,
   PowerShell installer and commands. **v1.2 adds the update check,
   `check-update`/`changelog`/`--version` commands and the
-  `RELEASING.md` publish flow** — 33 unit tests. Windows is unit-tested
+  `RELEASING.md` publish flow. **v1.3 renames the app to Boost GX6** (same app, formerly GX6
+  Turbo; command/repo/installer names unchanged) **and adds the GX
+  design system** —
+  consistent CLI cards/tables, a desktop GUI (`gx6-turbo gui`),
+  labelled loading/empty/error states, `--plain`/`--no-color`
+  accessibility options, one-time tips, and an `about` card — 46 unit
+  tests. Windows is unit-tested
   but not yet measured on real Windows hardware.
 
 ### v2 — Auto-tuner and real expert-cache integration
@@ -357,7 +410,7 @@ build.
   maintenance tools with approval gates and audit logs; wake-word voice in
   and out with barge-in (interrupt while it speaks).
 - **Why:** speed alone isn't an assistant. The harness is the body and hands;
-  GX6 Turbo is the legs. Routine jobs stay instant via the v1 router.
+  Boost GX6 is the legs. Routine jobs stay instant via the v1 router.
 - **Status:** planned. Safety rule carried over: read-only checks run freely;
   destructive actions need explicit human approval.
 
@@ -396,9 +449,12 @@ reference-hardware results.
 
 ## Licence and trademarks
 
-MIT — see [LICENSE](LICENSE). Created by GeniusX6 (Adhip Pandey).
+Run `gx6-turbo about` for this in the app. MIT — see
+[LICENSE](LICENSE). Created by GeniusX6 (Adhip Pandey). No
+third-party dependencies: Python 3.10+ standard library only (the GUI
+uses Tkinter, part of standard Python).
 
-GX6 Turbo by GeniusX6 (Adhip Pandey) is an independent, unofficial
+Boost GX6 by GeniusX6 (Adhip Pandey) is an independent, unofficial
 app. It is not affiliated with, endorsed by, or sponsored by
 Microsoft, NVIDIA, the Ollama project, or the llama.cpp project.
 Windows is a trademark of Microsoft. Linux® is the registered
@@ -407,11 +463,12 @@ are trademarks of their respective owners and are used only to
 describe compatibility.
 
 The MIT licence covers the code; it does not grant any right to use
-the GX6 Turbo or GeniusX6 names or icon to endorse or promote a
-fork or derivative. Forks must use their own name and icon and must
-not imply they are the official GX6 Turbo.
+the Boost GX6, GX6 Turbo or GeniusX6 names or icon to endorse or
+promote a fork or derivative. Forks must use their own name and
+icon and must not imply they are the official Boost GX6.
 
-Icon and banner provenance: the GX6 Turbo icon is original
+Icon and banner provenance: the Boost GX6 icon (unchanged from
+GX6 Turbo) is original
 code-drawn artwork from the GX6 family icon system (29 Dec 2026);
 `assets/banner.png` is generated by
 [`assets/generate_banner.py`](assets/generate_banner.py) (Pillow
@@ -432,7 +489,7 @@ KV q8_0), expert offload automatic (2% CPU / 98% GPU split reported):
 | **Qwen3-30B-A3B-Instruct-2507 Q4_K_M (kept)** | **37.5** | **38.1** | **correct, 0.30s** | fluent direct answers |
 | Qwen3-30B-A3B-Instruct IQ3_M | 39.8 | 40.9 | correct | only +6% vs Q4, quality lower — removed, Q4 kept |
 
-GX6 Turbo predicted ~44 tok/s ceiling Q4 / ~56 Q3; measured 37.5 / 39.8.
+Boost GX6 (then GX6 Turbo) predicted ~44 tok/s ceiling Q4 / ~56 Q3; measured 37.5 / 39.8.
 Ceiling assumed hot-expert VRAM caching Ollama does not do; real
 expert traffic crosses PCIe/RAM. Top-k expert reduction (8→4 active)
 is not exposed by Ollama/llama.cpp for Qwen3 MoE without a fork and

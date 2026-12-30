@@ -2,8 +2,11 @@
 """
 Created by GeniusX6 (Adhip Pandey). MIT licence — see LICENSE.
 
-GX6 Turbo — a Linux and Windows software layer that helps low-end GPU(s)
-run a bigger LLM as fast as possible.
+Boost GX6 (formerly GX6 Turbo) — a Linux and Windows software layer
+that helps low-end GPU(s) run a bigger LLM as fast as possible.
+Same app, new name from v1.3.0: the command stays `gx6-turbo`, and
+the repository, package and installer filenames are unchanged, so
+updates, settings and scripts keep working.
 
 Honest physics first:
     tokens/sec  ≈  memory bandwidth  ÷  bytes read per token
@@ -45,10 +48,13 @@ from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
 # --------------------------------------------------------------------------
-# Version + updates (v1.2)
+# Version + updates
 # --------------------------------------------------------------------------
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
+DISPLAY_NAME = "Boost GX6"   # display name from v1.3.0 (was GX6 Turbo)
+FORMER_NAME = "GX6 Turbo"    # same app, old name — alias notes only
+COMMAND = "gx6-turbo"        # CLI command, repo and asset names unchanged
 # The updater reads GitHub Releases: publishing a release tagged vX.Y.Z
 # with the .deb/.exe assets attached is how updates reach users
 # (see RELEASING.md). No account, no tracking, stdlib only.
@@ -58,6 +64,272 @@ RELEASES_PAGE_URL = "https://github.com/Geniusx6techtips/gx6-turbo/releases/late
 CHANGELOG_URL = "https://github.com/Geniusx6techtips/gx6-turbo/blob/main/CHANGELOG.md"
 UPDATE_CHECK_INTERVAL_S = 24 * 60 * 60   # background check at most once a day
 UPDATE_FETCH_TIMEOUT_S = 3.0             # short: never hold the tool up
+
+# --------------------------------------------------------------------------
+# GX design system (v1.3) — one look across CLI, GUI, docs and banner.
+#
+# Colours match the GX6 family icon/banner (assets/generate_banner.py):
+# gx-black tile, GX red, amber bolt, green = measured/OK, sky = info.
+# Accessibility rules, everywhere:
+#   * meaning is never carried by colour alone — every status also has
+#     a text label (OK / NOTE / WARNING / ERROR);
+#   * colour is used only on a real terminal, and never when NO_COLOR
+#     or GX6_TURBO_NO_COLOR is set, TERM=dumb, or --no-color/--plain
+#     is passed;
+#   * --plain (or GX6_TURBO_PLAIN=1) gives ASCII-only output with no
+#     box-drawing, for screen readers and dumb terminals;
+#   * piped output stays machine-readable (JSON) exactly as before.
+# --------------------------------------------------------------------------
+
+GX_COLORS = {
+    "gx-black": "#070A12",   # app tile / GUI background
+    "surface": "#11161F",    # card surface on gx-black
+    "border": "#334155",
+    "text": "#F2F5F9",
+    "muted": "#A8B3C2",
+    "red": "#E8262D",        # GX red: brand accent, errors
+    "amber": "#FACC15",      # bolt: warnings, estimates
+    "green": "#22C55E",      # measured / OK
+    "sky": "#38BDF8",        # info / links
+}
+_ANSI = {"red": "31", "amber": "33", "green": "32", "sky": "36",
+         "muted": "90", "text": "97", "bold": "1"}
+# Set by main() from --no-color/--plain; read by the render helpers.
+_PLAIN = False
+_NO_COLOR = False
+
+
+def plain_mode() -> bool:
+    return _PLAIN or bool(os.environ.get("GX6_TURBO_PLAIN"))
+
+
+def colour_enabled(stream=None) -> bool:
+    if plain_mode() or _NO_COLOR:
+        return False
+    if os.environ.get("NO_COLOR") or os.environ.get("GX6_TURBO_NO_COLOR"):
+        return False
+    if os.environ.get("TERM") == "dumb":
+        return False
+    stream = stream if stream is not None else sys.stdout
+    return bool(getattr(stream, "isatty", lambda: False)())
+
+
+def _paint(text: str, colour: str, stream=None) -> str:
+    if colour not in _ANSI or not colour_enabled(stream):
+        return text
+    return f"\033[{_ANSI[colour]}m{text}\033[0m"
+
+
+def _ascii(text: str) -> str:
+    """Plain mode is truly ASCII: swap typographic characters."""
+    return (str(text).replace("—", "-").replace("–", "-")
+            .replace("•", "-").replace("…", "...")
+            .replace("≈", "~").replace("÷", "/")
+            .encode("ascii", "replace").decode("ascii"))
+
+
+def _wrap(text: str, width: int, indent: str = "") -> list[str]:
+    import textwrap
+    return textwrap.wrap(str(text), width=max(20, width),
+                         initial_indent=indent, subsequent_indent=indent,
+                         break_long_words=False, break_on_hyphens=False) or [""]
+
+
+def render_card(title: str, rows=(), sections=(), footer: str = "",
+                width: int = 72, stream=None) -> str:
+    """One consistent output card: title, label/value rows, then
+    optional (heading, [lines]) sections and a footer line.
+
+    Plain mode renders the same content as simple indented text."""
+    width = max(40, min(width, 100))
+    inner = width - 4
+    body: list[str] = []
+    label_w = max((len(str(k)) for k, _ in rows), default=0)
+    for key, value in rows:
+        wrapped = _wrap(str(value), inner - label_w - 2)
+        body.append(f"{str(key):<{label_w}}  {wrapped[0]}")
+        body += [" " * (label_w + 2) + line for line in wrapped[1:]]
+    for heading, lines in sections:
+        if body:
+            body.append("")
+        body.append(str(heading))
+        for line in lines:
+            body += _wrap(str(line), inner - 2, indent="  ") \
+                if not str(line).startswith("  ") else [str(line)]
+    if footer:
+        if body:
+            body.append("")
+        body += _wrap(footer, inner)
+    if plain_mode():
+        out = [_ascii(title), "-" * min(len(title), width)]
+        out += [_ascii(line) for line in body]
+        return "\n".join(out)
+    top = "╭─ " + title + " " + "─" * max(0, width - len(title) - 5) + "╮"
+    bottom = "╰" + "─" * (width - 2) + "╯"
+    title_line = "╭─ " + _paint(title, "bold", stream) + " " + \
+        "─" * max(0, width - len(title) - 5) + "╮"
+    lines = [title_line if colour_enabled(stream) else top]
+    for line in body:
+        for part in ([line] if len(line) <= inner
+                     else _wrap(line, inner)):
+            lines.append(f"│ {part:<{inner}} │")
+    lines.append(bottom)
+    return "\n".join(lines)
+
+
+def render_table(headers, rows, stream=None) -> str:
+    """Aligned plain-text table; ASCII rules in plain mode."""
+    headers = [str(h) for h in headers]
+    rows = [[str(c) for c in row] for row in rows]
+    if not rows:
+        return format_empty("Nothing to show yet.")
+    widths = [max(len(headers[i]), *(len(r[i]) for r in rows))
+              for i in range(len(headers))]
+    sep = "-+-" if plain_mode() else "─┼─"
+    rule = sep.join("-" * w for w in widths) if plain_mode() else \
+        sep.join("─" * w for w in widths)
+    fmt = lambda cells: (" | " if plain_mode() else " │ ").join(
+        cells[i].ljust(widths[i]) for i in range(len(headers)))
+    return "\n".join([fmt(headers), rule] + [fmt(r) for r in rows])
+
+
+_STATUS = {  # kind -> (label, colour, plain marker)
+    "ok": ("OK", "green", "[OK]"),
+    "info": ("NOTE", "sky", "[NOTE]"),
+    "warn": ("WARNING", "amber", "[WARNING]"),
+    "error": ("ERROR", "red", "[ERROR]"),
+    "loading": ("WORKING", "sky", "[...]"),
+    "empty": ("EMPTY", "muted", "[EMPTY]"),
+    "tip": ("TIP", "amber", "[TIP]"),
+}
+
+
+def format_status(kind: str, message: str, stream=None) -> str:
+    """Status line whose meaning survives without colour: the text
+    label is always present, colour is only decoration."""
+    label, colour, marker = _STATUS.get(kind, _STATUS["info"])
+    tag = marker if plain_mode() else f"{label}:"
+    if plain_mode():
+        message = _ascii(message)
+    return f"{_paint(tag, colour, stream)} {message}"
+
+
+def format_empty(message: str, hint: str = "") -> str:
+    lines = [format_status("empty", message)]
+    if hint:
+        lines.append(f"  {hint}")
+    return "\n".join(lines)
+
+
+def format_error(message: str, hint: str = "") -> str:
+    lines = [format_status("error", message)]
+    if hint:
+        lines.append(f"  {hint}")
+    return "\n".join(lines)
+
+
+def format_loading(message: str) -> str:
+    return format_status("loading", message)
+
+
+class Loading:
+    """Loading state for slow steps (profile / bench / check-update).
+
+    On a terminal it shows a small animated spinner on stderr and
+    clears it afterwards; piped or plain, it prints nothing, so
+    machine-readable stdout is never polluted."""
+
+    _FRAMES = "|/-\\"  # ASCII spinner: safe in every terminal/font
+
+    def __init__(self, message: str, stream=None):
+        self.message = message
+        self.stream = stream if stream is not None else sys.stderr
+        self._stop = threading.Event()
+        self._thread = None
+
+    def __enter__(self):
+        if colour_enabled(self.stream) or (
+                getattr(self.stream, "isatty", lambda: False)()
+                and not plain_mode()):
+            self._thread = threading.Thread(target=self._spin, daemon=True)
+            self._thread.start()
+        return self
+
+    def _spin(self):
+        i = 0
+        while not self._stop.wait(0.12):
+            frame = self._FRAMES[i % len(self._FRAMES)]
+            self.stream.write(f"\r{frame} {self.message} ")
+            self.stream.flush()
+            i += 1
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1)
+            self.stream.write("\r" + " " * (len(self.message) + 4) + "\r")
+            self.stream.flush()
+        return False
+
+
+# One-time tips: each command shows its tip once, then never again
+# (state file next to the update-check cache). Tips go to stderr so
+# JSON on stdout stays clean, only on a terminal, and can be turned
+# off with GX6_TURBO_NO_TIPS=1 or reviewed/reset with `gx6-turbo tips`.
+TIPS = {
+    "profile": "Pipe profile to a file or add --json for machine-readable "
+               "output; on a terminal you get the card view.",
+    "plan": "Estimates are physics, not promises — verify with "
+            "`gx6-turbo bench` on your own machine.",
+    "experts": "A bigger VRAM cache budget raises the hit rate; try "
+               "--vram-gb with your card's free VRAM.",
+    "route": "Instant routes need no model at all — the cheapest token "
+             "is the one you never generate.",
+    "bench": "Warm the model first (one throwaway run) so cold-load "
+             "time does not skew tokens/sec.",
+    "explain": "Run `gx6-turbo about` for version, licence and links.",
+    "check-update": "Updates are only ever downloaded with your yes — "
+                    "the installer is never run automatically.",
+    "gui": "Every GUI button runs the same code as the CLI command of "
+           "the same name.",
+}
+
+
+def tips_state_path() -> Path:
+    override = os.environ.get("GX6_TURBO_TIPS_STATE")
+    if override:
+        return Path(override)
+    return update_state_path().with_name("tips-seen.json")
+
+
+def _read_tips_seen(path: Path | None = None) -> set:
+    try:
+        data = json.loads((path or tips_state_path()).read_text())
+        return set(data) if isinstance(data, list) else set()
+    except (OSError, ValueError):
+        return set()
+
+
+def maybe_show_tip(command: str, stream=None, force: bool = False) -> bool:
+    """Show command's one-time tip; returns True if it was shown."""
+    tip = TIPS.get(command)
+    if not tip or os.environ.get("GX6_TURBO_NO_TIPS"):
+        return False
+    stream = stream if stream is not None else sys.stderr
+    if not force and not getattr(stream, "isatty", lambda: False)():
+        return False
+    seen = _read_tips_seen()
+    if command in seen and not force:
+        return False
+    print(format_status("tip", tip, stream), file=stream)
+    seen.add(command)
+    try:
+        target = tips_state_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(sorted(seen)))
+    except OSError:
+        pass  # tips are best-effort; never break the tool over them
+    return True
 
 # --------------------------------------------------------------------------
 # Constants / physics
@@ -365,16 +637,19 @@ class Plan:
     notes: list[str]
 
     def render(self) -> str:
-        lines = [f"Strategy : {self.strategy}",
-                 f"Verdict  : {self.verdict}",
-                 f"Model    : {self.model_gb:.1f} GB on disk/VRAM, "
-                 f"~{self.active_bytes_per_token_gb:.2f} GB read per token",
-                 f"Est speed: ~{self.est_tok_s:.0f} tokens/sec (rough estimate, warm; "
-                 f"measure with `gx6-turbo bench`)",
-                 "", "Commands:"]
-        lines += [f"  {c}" for c in self.commands]
-        lines += ["", "Notes:"] + [f"  - {n}" for n in self.notes]
-        return "\n".join(lines)
+        return render_card(
+            "Boost GX6 plan",
+            rows=[("Strategy", self.strategy),
+                  ("Verdict", self.verdict),
+                  ("Model", f"{self.model_gb:.1f} GB on disk/VRAM, "
+                            f"~{self.active_bytes_per_token_gb:.2f} GB "
+                            f"read per token"),
+                  ("Est. speed", f"~{self.est_tok_s:.0f} tokens/sec "
+                                 f"(estimate, warm — measure with "
+                                 f"`gx6-turbo bench`)")],
+            sections=[("Notes", [f"- {n}" for n in self.notes])]) + \
+            "\n\nCommands (copy-paste):\n" + \
+            "\n".join(f"  {c}" for c in self.commands)
 
 
 def tensor_split_ratio(hw: Hardware) -> str:
@@ -811,7 +1086,7 @@ def fetch_latest_release(timeout: float = UPDATE_FETCH_TIMEOUT_S,
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         # GitHub requires a User-Agent; no personal data in it.
-        "User-Agent": f"GX6-Turbo/{VERSION}",
+        "User-Agent": f"Boost-GX6/{VERSION}",
     })
     open_url = opener or urllib.request.urlopen
     try:
@@ -823,7 +1098,7 @@ def fetch_latest_release(timeout: float = UPDATE_FETCH_TIMEOUT_S,
                           "is rate-limiting checks from this network. "
                           "Try again later.")
         if e.code == 404:
-            return None, "No GX6 Turbo release found on GitHub yet."
+            return None, "No Boost GX6 release found on GitHub yet."
         return None, (f"Couldn't check for updates — GitHub answered "
                       f"{e.code}. Try again later.")
     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
@@ -881,8 +1156,8 @@ def update_check_due(state: dict, now: float | None = None,
 def format_update_notice(release: dict, current: str = VERSION) -> str:
     """The 'new version available' message: version, changelog summary
     from the release notes, and the right installer download link."""
-    lines = [f"GX6 Turbo {release['version']} is available "
-             f"(you have {current})."]
+    lines = [format_status("info", f"Boost GX6 {release['version']} is "
+                           f"available (you have {current}).")]
     summary = notes_summary(release.get("notes", ""))
     if summary:
         lines += ["", "What's new:", summary]
@@ -954,7 +1229,7 @@ def download_asset(asset: dict, dest_dir, opener=None) -> Path:
     dest = dest_dir / name
     part = dest_dir / (name + ".part")
     req = urllib.request.Request(url, headers={
-        "User-Agent": f"GX6-Turbo/{VERSION}",
+        "User-Agent": f"Boost-GX6/{VERSION}",
         "Accept": "application/octet-stream",
     })
     open_url = opener or urllib.request.urlopen
@@ -992,18 +1267,20 @@ def run_check_update(download: bool = False, download_dir=None,
                          **({"latest_version": release["version"]}
                             if release else {})})
     if error:
-        print(error, file=out)
-        print(f"You have GX6 Turbo {VERSION}. "
+        print(format_error(error), file=out)
+        print(f"You have Boost GX6 {VERSION}. "
               f"Releases: {RELEASES_PAGE_URL}", file=out)
         return 1
     if not is_newer(release["version"]):
         if compare_versions(release["version"], VERSION) == 0:
-            print(f"You're up to date — GX6 Turbo {VERSION} is the "
-                  f"latest release.", file=out)
+            print(format_status("ok", f"You're up to date — Boost GX6 "
+                                f"{VERSION} is the latest release."),
+                  file=out)
         else:
-            print(f"You're up to date — GX6 Turbo {VERSION} is newer "
-                  f"than the latest published release "
-                  f"({release['version']}).", file=out)
+            print(format_status("ok", f"You're up to date — Boost GX6 "
+                                f"{VERSION} is newer than the latest "
+                                f"published release "
+                                f"({release['version']})."), file=out)
         return 0
     print(format_update_notice(release), file=out)
     asset = release.get("asset")
@@ -1019,8 +1296,9 @@ def run_check_update(download: bool = False, download_dir=None,
             answer = ""
         want = answer.strip().lower() in ("y", "yes")
     if not want:
-        print("Not downloaded. Run `gx6-turbo check-update --download` "
-              "when you're ready.", file=out)
+        print(format_status("info", "Not downloaded. Run "
+                            "`gx6-turbo check-update --download` when "
+                            "you're ready."), file=out)
         return 0
     dest_dir = Path(download_dir) if download_dir else (
         Path.home() / "Downloads"
@@ -1028,38 +1306,46 @@ def run_check_update(download: bool = False, download_dir=None,
     try:
         saved = download_asset(asset, dest_dir)
     except Exception as e:  # network, disk, size mismatch — say so plainly
-        print(f"Download failed: {e}", file=out)
+        print(format_error(f"Download failed: {e}"), file=out)
         print(f"Get it manually: {asset['url']}", file=out)
         return 1
-    print(f"Downloaded: {saved}", file=out)
+    print(format_status("ok", f"Downloaded: {saved}"), file=out)
     if is_windows():
         print("To install: double-click that file. It is not "
               "code-signed yet, so Windows SmartScreen may warn — "
               "choose 'More info → Run anyway' only if you trust it, "
               "and verify it against SHA256SUMS.txt on the release "
-              "page. GX6 Turbo never installs updates by itself.",
+              "page. Boost GX6 never installs updates by itself.",
               file=out)
     else:
         print(f"To install: sudo apt install ./{saved.name}  "
               f"(from {saved.parent})", file=out)
         print("Verify it against SHA256SUMS.txt on the release page. "
-              "GX6 Turbo never installs updates by itself.", file=out)
+              "Boost GX6 never installs updates by itself.", file=out)
     return 0
 
 
 # Embedded fallback so `gx6-turbo changelog` always shows something,
 # even when CHANGELOG.md isn't installed next to the script.
-BUNDLED_CHANGELOG = f"""GX6 Turbo {VERSION} — changelog (summary)
+BUNDLED_CHANGELOG = f"""Boost GX6 {VERSION} — changelog (summary)
+
+v1.3.0 — new name Boost GX6 (formerly GX6 Turbo) + GX design polish
+  • Same app, new name: Boost GX6. The command stays gx6-turbo and
+    the repo/package/installer filenames are unchanged, so updates
+    and settings keep working. Icon and credit unchanged.
+  • One GX look everywhere: consistent output cards and tables,
+    labelled OK / NOTE / WARNING / ERROR / EMPTY states (never
+    colour alone), loading spinner on slow steps, one-time tips.
+  • New: gx6-turbo gui (desktop window, same engine), about,
+    tips; --json / --card output choice; --plain and --no-color
+    for screen readers and dumb terminals (NO_COLOR honoured).
+  • Piped profile/experts/bench output is still JSON, exactly as
+    before. Updates still never install automatically.
 
 v1.2.0 — update check + changelog
-  • Checks GitHub Releases for a newer version at most once a day in
-    the background (short timeout, silent offline; set
-    GX6_TURBO_NO_UPDATE_CHECK=1 to turn it off).
-  • New commands: gx6-turbo check-update [--download], --version,
-    gx6-turbo changelog. Updates are offered with the release notes
-    and the right .deb/.exe link — never installed automatically.
-  • RELEASING.md documents the exact publish flow (tag, assets,
-    SHA256SUMS) so every release reaches the updater.
+  • Checks GitHub Releases for a newer version at most once a day
+    in the background (silent offline; GX6_TURBO_NO_UPDATE_CHECK=1
+    turns it off). check-update [--download], --version, changelog.
 
 Full changelog: {CHANGELOG_URL}
 """
@@ -1086,14 +1372,14 @@ def changelog_text() -> str:
 # CLI
 # --------------------------------------------------------------------------
 
-EXPLAIN = """GX6 Turbo in simple English
+EXPLAIN = """Boost GX6 in simple English
 ============================
 A language model answers by reading its own brain, word by word.
 Speed = how fast your GPU memory can be read, divided by how much
 brain it must read for each word. That is physics. No software
 creates memory speed.
 
-So Turbo wins four honest ways:
+So Boost GX6 wins four honest ways:
 1. Read less brain per word — squeeze the model (quantization), or
    use an MoE model split into expert sections where only a few
    sections wake up per word, keeping hot sections in GPU memory.
@@ -1109,26 +1395,398 @@ quick on two small cards, and make everything routine feel instant.
 """
 
 
-def _hw_from_args(args) -> Hardware:
+def about_text() -> str:
+    """About / licences card — the tidy single place for credit,
+    licence, links and trademark notes (also shown in the GUI)."""
+    return render_card(
+        f"About {DISPLAY_NAME} {VERSION}",
+        rows=[("Created by", "GeniusX6 (Adhip Pandey)"),
+              ("Formerly", "GX6 Turbo — same app, new name from "
+                           "v1.3.0. The command stays gx6-turbo; "
+                           "repo and installer filenames unchanged, "
+                           "so updates and settings keep working."),
+              ("What", "Run a bigger LLM on the GPU you already own — "
+                       "as fast as physics allows."),
+              ("Price", "Free and unlimited. No account, no tracking."),
+              ("Licence", "MIT — see LICENSE. The MIT licence covers "
+                          "the code; it does not grant any right to use "
+                          "the Boost GX6, GX6 Turbo or GeniusX6 names or "
+                          "icon to "
+                          "endorse a fork. Forks use their own name/icon."),
+              ("Built with", "Python 3.10+ standard library only — no "
+                             "third-party dependencies. The GUI uses "
+                             "Tkinter, part of standard Python."),
+              ("Artwork", "Icon and banner are original code-drawn GX6 "
+                          "artwork (assets/generate_banner.py; banner "
+                          "text rendered to pixels with DejaVu Sans, "
+                          "font not bundled)."),
+              ("Releases", RELEASES_PAGE_URL),
+              ("Changelog", CHANGELOG_URL)],
+        footer="Boost GX6 is an independent, unofficial app. It is not "
+               "affiliated with, endorsed by, or sponsored by Microsoft, "
+               "NVIDIA, the Ollama project, or the llama.cpp project. "
+               "All product and company names are trademarks of their "
+               "respective owners, used only to describe compatibility.")
+
+
+def explain_text() -> str:
+    return render_card(
+        "Boost GX6 in simple English",
+        sections=[
+            ("The physics", [
+                "A language model answers by reading its own brain, word "
+                "by word. Speed = how fast your GPU memory can be read, "
+                "divided by how much brain it must read for each word. "
+                "No software creates memory speed."]),
+            ("Four honest ways Boost GX6 wins", [
+                "1. Read less brain per word — squeeze the model "
+                "(quantization), or use an MoE model split into expert "
+                "sections where only a few wake per word, hot sections "
+                "kept in GPU memory.",
+                "2. Guess words ahead — a tiny model drafts, the big "
+                "model checks in bulk (speculative decoding). Same "
+                "answers, faster.",
+                "3. Don't wake the big brain for easy jobs — shortcuts, "
+                "a fast model, and a cache answer routine things "
+                "instantly.",
+                "4. Overlap work — tools in parallel, answers streaming."]),
+            ("Honest limits", [
+                "It cannot run a data-centre-size frontier model fast on "
+                "a low-end card. It can make a 30B-class expert model "
+                "feel quick on two small cards, and routine jobs feel "
+                "instant."])],
+        footer="Next: gx6-turbo profile, then "
+               "gx6-turbo plan --model qwen3:30b-a3b")
+
+
+def profile_dict(hw: Hardware) -> dict:
+    return {"os": hw.os_name or detect_os(),
+            "gpus": [asdict(g) for g in hw.gpus],
+            "total_vram_gb": hw.total_vram_gb,
+            "usable_vram_gb": round(hw.usable_vram_gb, 1),
+            "combined_bandwidth_gbs": round(hw.combined_bandwidth_gbs),
+            "ram_gb": hw.ram_gb, "cpu": hw.cpu_name,
+            "cpu_cores": hw.cpu_cores}
+
+
+def render_profile(hw: Hardware, reference_fallback: bool = False) -> str:
+    if hw.gpus:
+        gpu_rows = [[f"GPU {i}", g.name, f"{g.vram_gb:.1f} GB",
+                     f"{g.bandwidth_gbs:.0f} GB/s"]
+                    for i, g in enumerate(hw.gpus)]
+        gpu_section = render_table(
+            ["", "GPU", "VRAM", "Bandwidth"], gpu_rows).splitlines()
+    else:
+        gpu_section = [format_empty(
+            "No NVIDIA GPU detected on this machine.",
+            "Install the NVIDIA driver (for nvidia-smi), or use "
+            "--reference to plan for the reference dual-3050 PC.")]
+    card = render_card(
+        "Boost GX6 profile",
+        rows=[("OS", hw.os_name or detect_os()),
+              ("CPU", f"{hw.cpu_name or 'unknown'} "
+                      f"({hw.cpu_cores} cores)"),
+              ("RAM", f"{hw.ram_gb:.1f} GB"),
+              ("Total VRAM", f"{hw.total_vram_gb:.1f} GB "
+                             f"({hw.usable_vram_gb:.1f} GB usable)"),
+              ("Bandwidth", f"~{hw.combined_bandwidth_gbs:.0f} GB/s "
+                            f"combined (layer-split pipeline)")],
+        sections=[("Graphics cards", gpu_section)],
+        footer="Next: gx6-turbo plan --model qwen3:30b-a3b")
+    if reference_fallback:
+        card = format_status(
+            "warn", "No NVIDIA GPU detected here — showing the "
+                    "reference dual-3050 PC instead.") + "\n" + card
+    return card
+
+
+def render_experts(result: dict) -> str:
+    return render_card(
+        "Boost GX6 expert-cache simulation",
+        rows=[("Experts", f"{result['experts']} total, "
+                          f"{result['experts_active']} active per token"),
+              ("VRAM cache", f"{result['vram_budget_gb']:.1f} GB "
+                             f"(holds {result['cache_capacity_experts']} "
+                             f"experts)"),
+              ("Hit rate", f"{result['hit_rate'] * 100:.1f}% "
+                           f"over {result['tokens']} simulated tokens"),
+              ("Read/token", f"{result['vram_gb_per_token']:.2f} GB from "
+                             f"VRAM + {result['ram_gb_per_token']:.2f} GB "
+                             f"from RAM"),
+              ("Est. ceiling", f"~{result['est_tok_s_ceiling']:.0f} "
+                               f"tokens/sec (simulation, not a "
+                               f"measurement)")],
+        footer="Synthetic skewed routing — real hit rates vary by "
+               "model and workload. Measure with gx6-turbo bench.")
+
+
+def render_bench(result: dict) -> str:
+    rows = [[f"Run {i + 1}", f"{r['ttft_s']:.2f} s",
+             f"{r['tok_s']:.1f}", f"{r['total_s']:.2f} s",
+             str(r["tokens"])]
+            for i, r in enumerate(result["runs"])]
+    table = render_table(["", "First token", "tok/s", "Total", "Tokens"],
+                         rows).splitlines() if rows else \
+        [format_empty("No benchmark runs completed.",
+                      "Check the endpoint is running, then try again.")]
+    return render_card(
+        "Boost GX6 benchmark" + (" (mock data)" if result["mock"] else ""),
+        rows=[("Model", result["model"]),
+              ("Endpoint", result["endpoint"]),
+              ("Average", f"{result['avg_tok_s']:.1f} tokens/sec"
+                          + (" (mock — not measured)" if result["mock"]
+                             else " (measured)"))],
+        sections=[("Runs", table)])
+
+
+def _hw_from_args(args) -> tuple[Hardware, bool]:
+    """(hardware, used_reference_fallback)"""
     os_name = getattr(args, "os", None)
     if os_name == "auto":
         os_name = None
     if getattr(args, "reference", False):
-        return reference_hardware(os_name)
-    hw = profile_hardware(os_name)
+        return reference_hardware(os_name), False
+    with Loading("Detecting GPUs, RAM and CPU…"):
+        hw = profile_hardware(os_name)
     if not hw.gpus:
-        print("(no NVIDIA GPU detected here — showing the reference dual-3050 PC)")
-        return reference_hardware(os_name)
-    return hw
+        return reference_hardware(os_name), True
+    return hw, False
+
+
+def _want_json(args) -> bool:
+    """JSON when asked (--json) or when piped (scripts keep working
+    exactly as before); cards/tables on a terminal or with --card."""
+    if getattr(args, "json", False):
+        return True
+    if getattr(args, "card", False):
+        return False
+    return not sys.stdout.isatty()
+
+
+def _add_output_flags(sp):
+    group = sp.add_mutually_exclusive_group()
+    group.add_argument("--json", action="store_true",
+                       help="machine-readable JSON (default when piped)")
+    group.add_argument("--card", action="store_true",
+                       help="human card/table view (default on a terminal)")
+
+
+# --------------------------------------------------------------------------
+# Desktop GUI (v1.3) — same engine, GX design system, stdlib Tkinter.
+# Optional: if Tkinter/a display is missing, `gui` says so plainly and
+# points at the CLI instead of crashing. Every button runs the same
+# code as the CLI command of the same name.
+# --------------------------------------------------------------------------
+
+def gui_text_for(action: str, model_spec: str = "qwen3:30b-a3b") -> str:
+    """Plain-text result for a GUI action (unit-testable headless)."""
+    if action == "explain":
+        return explain_text()
+    if action == "about":
+        return about_text()
+    if action == "changelog":
+        return changelog_text()
+    hw, fallback = _hw_from_args(type("A", (), {"os": "auto",
+                                                "reference": False})())
+    if action == "profile":
+        return render_profile(hw, fallback)
+    if action == "plan":
+        model = parse_model_spec(model_spec)
+        plan = plan_model(model, hw)
+        head = render_card(
+            "Model", rows=[("Model", f"{model.name} "
+                                     f"({model.params_b}B total"
+                                     + (f", {model.active_b}B "
+                                        f"active/token" if model.is_moe
+                                        else "") + ")"),
+                           ("Hardware", ", ".join(
+                               f"{g.name} {g.vram_gb:.0f}GB"
+                               for g in hw.gpus)
+                            + f"; RAM {hw.ram_gb:.0f}GB")])
+        return head + "\n\n" + plan.render()
+    raise ValueError(f"unknown GUI action '{action}'")
+
+
+def run_gui() -> int:
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+    except ImportError:
+        print(format_error(
+            "The desktop GUI needs Tkinter (part of standard Python), "
+            "which is not installed here.",
+            "Linux: install python3-tk. Or use the CLI: "
+            "gx6-turbo explain / profile / plan."))
+        return 1
+    try:
+        root = tk.Tk()
+    except Exception as e:  # no display, etc. — say so, don't crash
+        print(format_error(f"Could not open a window ({e}).",
+                           "Use the CLI instead: gx6-turbo explain"))
+        return 1
+
+    root.title(f"{DISPLAY_NAME} {VERSION} — GeniusX6 (Adhip Pandey)")
+    root.configure(bg=GX_COLORS["gx-black"])
+    root.minsize(760, 560)
+
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+    style.configure("GX.TFrame", background=GX_COLORS["gx-black"])
+    style.configure("GX.TLabel", background=GX_COLORS["gx-black"],
+                    foreground=GX_COLORS["text"], font=("TkDefaultFont", 11))
+    style.configure("GXMuted.TLabel", background=GX_COLORS["gx-black"],
+                    foreground=GX_COLORS["muted"], font=("TkDefaultFont", 10))
+    style.configure("GX.TButton", background=GX_COLORS["surface"],
+                    foreground=GX_COLORS["text"], font=("TkDefaultFont", 11),
+                    padding=(12, 8))
+    style.map("GX.TButton",
+              background=[("active", GX_COLORS["border"]),
+                          ("disabled", GX_COLORS["gx-black"])],
+              foreground=[("disabled", GX_COLORS["muted"])])
+
+    frame = ttk.Frame(root, style="GX.TFrame", padding=16)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=DISPLAY_NAME, style="GX.TLabel",
+              font=("TkDefaultFont", 22, "bold")).pack(anchor="w")
+    ttk.Label(frame, text="Run a bigger LLM on the GPU you already own. "
+                          "Same app, new name — formerly GX6 Turbo; "
+                          "the command stays gx6-turbo. Free and "
+                          "unlimited — created by GeniusX6 "
+                          "(Adhip Pandey).",
+              style="GXMuted.TLabel", wraplength=720).pack(anchor="w",
+                                                           pady=(0, 12))
+
+    buttons = ttk.Frame(frame, style="GX.TFrame")
+    buttons.pack(fill="x", pady=(0, 8))
+    status = ttk.Label(frame, text="Ready. Pick an action above.",
+                       style="GXMuted.TLabel")
+    output = tk.Text(frame, wrap="word", height=24,
+                     bg=GX_COLORS["surface"], fg=GX_COLORS["text"],
+                     insertbackground=GX_COLORS["text"],
+                     font=("TkFixedFont", 10), padx=10, pady=10,
+                     relief="flat", highlightthickness=1,
+                     highlightbackground=GX_COLORS["border"])
+    # Empty state: labelled text, not a blank box.
+    output.insert("1.0", format_empty(
+        "Nothing here yet.",
+        "Choose Profile to see your hardware, or Plan for a model "
+        "strategy with exact run commands."))
+    output.configure(state="disabled")
+
+    model_var = tk.StringVar(value="qwen3:30b-a3b")
+    ttk.Label(buttons, text="Model:", style="GX.TLabel").pack(side="left")
+    model_entry = ttk.Entry(buttons, textvariable=model_var, width=22)
+    model_entry.pack(side="left", padx=(4, 12))
+
+    action_buttons = []
+
+    def show(action):
+        for b in action_buttons:
+            b.configure(state="disabled")
+        status.configure(text=f"WORKING: running {action}…")
+        root.update_idletasks()
+
+        def work():
+            try:
+                text = gui_text_for(action, model_var.get().strip()
+                                    or "qwen3:30b-a3b")
+                done = f"OK: {action} finished."
+            except Exception as e:  # error state, in words
+                text = format_error(str(e),
+                                    "Check the model name, e.g. "
+                                    "qwen3:30b-a3b or 14b.")
+                done = f"ERROR: {action} failed — see details below."
+
+            def apply():
+                output.configure(state="normal")
+                output.delete("1.0", "end")
+                output.insert("1.0", text)
+                output.configure(state="disabled")
+                status.configure(text=done)
+                for b in action_buttons:
+                    b.configure(state="normal")
+            root.after(0, apply)
+        threading.Thread(target=work, daemon=True).start()
+
+    for label, action in (("Profile", "profile"), ("Plan model", "plan"),
+                          ("Explain", "explain"), ("Changelog", "changelog"),
+                          ("About / licences", "about")):
+        btn = ttk.Button(buttons, text=label, style="GX.TButton",
+                         command=lambda a=action: show(a))
+        btn.pack(side="left", padx=(0, 8))
+        action_buttons.append(btn)
+    status.pack(anchor="w", pady=(0, 8))
+    output.pack(fill="both", expand=True)
+    ttk.Label(frame, text="Tip: every button runs the same code as the "
+                          "CLI command of the same name. Updates are "
+                          "never installed automatically "
+                          "(gx6-turbo check-update).",
+              style="GXMuted.TLabel", wraplength=720).pack(anchor="w",
+                                                           pady=(8, 0))
+    action_buttons[0].focus_set()  # keyboard-first: visible starting point
+    root.mainloop()
+    return 0
+
+
+HELP_EPILOG = """examples:
+  gx6-turbo explain                     the idea in simple English
+  gx6-turbo profile                     your GPUs / RAM / bandwidth
+  gx6-turbo plan --model qwen3:30b-a3b  strategy + exact commands
+  gx6-turbo experts                     MoE expert-cache simulation
+  gx6-turbo bench --model qwen2.5:14b   measure a real endpoint
+  gx6-turbo gui                         desktop window (same engine)
+  gx6-turbo check-update                newer version? (never auto-installs)
+  gx6-turbo about                       version, licence, links
+
+output & accessibility:
+  On a terminal you get GX cards/tables; piped output is JSON, as
+  before (--json / --card force either). Status is always labelled
+  in words (OK / NOTE / WARNING / ERROR), never colour alone.
+  --plain or GX6_TURBO_PLAIN=1: ASCII only, for screen readers.
+  --no-color, NO_COLOR or GX6_TURBO_NO_COLOR=1: no colour.
+
+one-time tips:
+  Each command shows its tip once, then never again. Review them
+  with `gx6-turbo tips`, reset with `gx6-turbo tips --reset`, or
+  turn them off with GX6_TURBO_NO_TIPS=1.
+
+name:
+  Boost GX6 (formerly GX6 Turbo) — same app, new name from v1.3.0.
+  The command stays gx6-turbo; repository, package and installer
+  filenames are unchanged, so updates and settings keep working.
+
+Created by GeniusX6 (Adhip Pandey). Free and unlimited. MIT licence.
+"""
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="gx6-turbo", description=__doc__)
+    global _PLAIN, _NO_COLOR
+    p = argparse.ArgumentParser(
+        prog="gx6-turbo",
+        description="Boost GX6 (formerly GX6 Turbo) — run a bigger LLM "
+                    "on the GPU you already "
+                    "own, as fast as physics allows. Profiles your "
+                    "hardware, picks a strategy, prints exact llama.cpp "
+                    "/ Ollama commands, routes easy jobs, simulates MoE "
+                    "expert caching, and benchmarks endpoints.",
+        epilog=HELP_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--version", action="version",
-                   version=f"GX6 Turbo {VERSION} — created by GeniusX6 "
+                   version=f"{DISPLAY_NAME} {VERSION} — created by "
+                           f"GeniusX6 "
                            f"(Adhip Pandey)")
+    p.add_argument("--plain", action="store_true",
+                   help="ASCII-only output, no colour/box-drawing "
+                        "(screen readers, dumb terminals)")
+    p.add_argument("--no-color", action="store_true",
+                   help="disable colour (NO_COLOR is also honoured)")
+    p.add_argument("--about", action="store_true",
+                   help="show about / licences")
     p.add_argument("--check-update", action="store_true",
-                   help="check GitHub Releases for a newer GX6 Turbo")
+                   help="check GitHub Releases for a newer Boost GX6")
     p.add_argument("--download", action="store_true",
                    help="with --check-update: download the installer "
                         "without asking (it is never run automatically)")
@@ -1139,8 +1797,10 @@ def main(argv=None) -> int:
     sp.add_argument("--reference", action="store_true", help="reference dual-3050 PC")
     sp.add_argument("--os", choices=["auto", "linux", "windows"], default="auto",
                     help="target OS for profiling/commands (default: this machine)")
+    _add_output_flags(sp)
     sp = sub.add_parser("plan", help="strategy + exact commands for a model")
-    sp.add_argument("--model", required=True)
+    sp.add_argument("--model", required=True,
+                    help="catalogue name (qwen3:30b-a3b) or spec (14b, 30b-a3b)")
     sp.add_argument("--quant", default="q4_k_m")
     sp.add_argument("--ctx", type=int, default=8192)
     sp.add_argument("--no-speculative", action="store_true")
@@ -1152,35 +1812,71 @@ def main(argv=None) -> int:
     sp.add_argument("--active", type=int, default=8)
     sp.add_argument("--expert-gb", type=float, default=0.11)
     sp.add_argument("--vram-gb", type=float, default=6.0)
+    _add_output_flags(sp)
     sp = sub.add_parser("route", help="classify a request: instant/fast/big")
     sp.add_argument("text")
     sp = sub.add_parser("bench", help="benchmark an Ollama endpoint")
     sp.add_argument("--endpoint", default="http://127.0.0.1:11434")
     sp.add_argument("--model", default="qwen2.5:14b")
-    sp.add_argument("--mock", action="store_true")
+    sp.add_argument("--mock", action="store_true",
+                    help="mock data only — clearly labelled, not measured")
+    _add_output_flags(sp)
     sub.add_parser("explain", help="simple-English explanation")
+    sub.add_parser("gui", help="desktop window (same engine as the CLI)")
+    sub.add_parser("about", help="version, credit, licence and links")
+    sp = sub.add_parser("tips", help="show the one-time tips / reset them")
+    sp.add_argument("--reset", action="store_true",
+                    help="forget which tips were shown (they show once more)")
     sp = sub.add_parser("check-update",
-                        help="check for a newer GX6 Turbo on GitHub")
+                        help="check for a newer Boost GX6 on GitHub")
     sp.add_argument("--download", action="store_true",
                     help="download the installer without asking "
                          "(never run automatically)")
     sp.add_argument("--download-dir",
                     help="folder to download into (default: ~/Downloads)")
     sub.add_parser("changelog", help="show the changelog")
-    sub.add_parser("version", help="show the GX6 Turbo version")
+    sub.add_parser("version", help="show the Boost GX6 version")
     args = p.parse_args(argv)
+    _PLAIN = bool(args.plain)
+    _NO_COLOR = bool(args.no_color)
 
+    if args.about or args.cmd == "about":
+        print(about_text())
+        return 0
     if args.check_update:
-        return run_check_update(download=args.download)
+        with Loading("Checking GitHub Releases for updates…"):
+            return run_check_update(download=args.download)
     if args.changelog or args.cmd == "changelog":
         print(changelog_text())
         return 0
     if args.cmd == "version":
-        print(f"GX6 Turbo {VERSION} — created by GeniusX6 (Adhip Pandey)")
+        print(f"{DISPLAY_NAME} {VERSION} — created by GeniusX6 "
+              f"(Adhip Pandey)")
+        return 0
+    if args.cmd == "tips":
+        if args.reset:
+            try:
+                tips_state_path().unlink(missing_ok=True)
+            except OSError:
+                pass
+            print(format_status("ok", "Tips reset — each will show "
+                                      "once more."))
+            return 0
+        print(render_card("Boost GX6 tips",
+                          sections=[("One tip per command, shown once",
+                                     [f"{cmd}: {tip}"
+                                      for cmd, tip in TIPS.items()])],
+                          footer="Turn tips off: GX6_TURBO_NO_TIPS=1. "
+                                 "Reset: gx6-turbo tips --reset"))
         return 0
     if args.cmd == "check-update":
-        return run_check_update(download=args.download,
-                                download_dir=args.download_dir)
+        with Loading("Checking GitHub Releases for updates…"):
+            rc = run_check_update(download=args.download,
+                                  download_dir=args.download_dir)
+        maybe_show_tip("check-update")
+        return rc
+    if args.cmd == "gui":
+        return run_gui()
     if not args.cmd:
         p.print_help()
         return 2
@@ -1191,47 +1887,83 @@ def main(argv=None) -> int:
     update_check = _BackgroundUpdateCheck()
     update_check.start()
     try:
-        return _run_command(args)
+        rc = _run_command(args)
+    except ValueError as e:
+        print(format_error(str(e),
+                           "Try `gx6-turbo plan --model qwen3:30b-a3b` "
+                           "or `gx6-turbo --help`."), file=sys.stderr)
+        rc = 2
+    except (urllib.error.URLError, OSError) as e:
+        print(format_error(f"Could not reach the endpoint ({e}).",
+                           "Is Ollama running? Check --endpoint, or "
+                           "try `gx6-turbo bench --mock` to see the "
+                           "output shape."), file=sys.stderr)
+        rc = 1
     finally:
         update_check.finish()
+    if rc == 0:
+        maybe_show_tip(args.cmd)
+    return rc
 
 
 def _run_command(args) -> int:
-
     if args.cmd == "profile":
-        hw = _hw_from_args(args)
-        print(json.dumps({"os": hw.os_name or detect_os(),
-                          "gpus": [asdict(g) for g in hw.gpus],
-                          "total_vram_gb": hw.total_vram_gb,
-                          "usable_vram_gb": round(hw.usable_vram_gb, 1),
-                          "combined_bandwidth_gbs": round(hw.combined_bandwidth_gbs),
-                          "ram_gb": hw.ram_gb, "cpu": hw.cpu_name,
-                          "cpu_cores": hw.cpu_cores}, indent=2))
+        hw, fallback = _hw_from_args(args)
+        if _want_json(args):
+            if fallback:
+                print(format_status(
+                    "warn", "No NVIDIA GPU detected here — showing "
+                            "the reference dual-3050 PC."),
+                    file=sys.stderr)
+            print(json.dumps(profile_dict(hw), indent=2))
+        else:
+            print(render_profile(hw, fallback))
     elif args.cmd == "plan":
-        hw = _hw_from_args(args)
+        hw, fallback = _hw_from_args(args)
         model = parse_model_spec(args.model)
         plan = plan_model(model, hw, quant=args.quant, ctx=args.ctx,
                           speculative=not args.no_speculative,
                           os_name=None if args.os == "auto" else args.os)
-        print(f"Model: {model.name}  ({model.params_b}B total"
-              + (f", {model.active_b}B active/token" if model.is_moe else "")
-              + f")  quant={args.quant}")
-        print(f"Hardware: {[(g.name, g.vram_gb) for g in hw.gpus]} "
-              f"RAM {hw.ram_gb}GB")
+        if fallback:
+            print(format_status(
+                "warn", "No NVIDIA GPU detected here — planning for "
+                        "the reference dual-3050 PC."), file=sys.stderr)
+        print(render_card(
+            "Model",
+            rows=[("Model", f"{model.name} ({model.params_b}B total"
+                            + (f", {model.active_b}B active/token"
+                               if model.is_moe else "")
+                            + f"), quant {args.quant}"),
+                  ("Hardware", ", ".join(
+                      f"{g.name} {g.vram_gb:.0f}GB" for g in hw.gpus)
+                   + f"; RAM {hw.ram_gb:.0f}GB")]))
+        print()
         print(plan.render())
     elif args.cmd == "experts":
-        print(json.dumps(simulate_expert_cache(
-            experts=args.experts, experts_active=args.active,
-            expert_size_gb=args.expert_gb, vram_budget_gb=args.vram_gb),
-            indent=2))
+        if args.experts < 1 or args.active < 1 or args.expert_gb <= 0 \
+                or args.vram_gb <= 0:
+            raise ValueError("experts/active/expert-gb/vram-gb must all "
+                             "be positive")
+        with Loading("Simulating expert cache…"):
+            result = simulate_expert_cache(
+                experts=args.experts, experts_active=args.active,
+                expert_size_gb=args.expert_gb, vram_budget_gb=args.vram_gb)
+        print(json.dumps(result, indent=2) if _want_json(args)
+              else render_experts(result))
     elif args.cmd == "route":
         route, reason = classify_request(args.text)
-        print(f"{route}: {reason}")
+        print(render_card("Boost GX6 route",
+                          rows=[("Request", args.text),
+                                ("Route", route),
+                                ("Why", reason)]))
     elif args.cmd == "bench":
-        print(json.dumps(bench_endpoint(args.endpoint, args.model,
-                                        mock=args.mock), indent=2))
+        with Loading(f"Benchmarking {args.model} at {args.endpoint}…"):
+            result = bench_endpoint(args.endpoint, args.model,
+                                    mock=args.mock)
+        print(json.dumps(result, indent=2) if _want_json(args)
+              else render_bench(result))
     elif args.cmd == "explain":
-        print(EXPLAIN)
+        print(explain_text())
     return 0
 
 

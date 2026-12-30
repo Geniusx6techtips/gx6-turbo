@@ -1,5 +1,7 @@
 /*
- * GX6 Turbo Windows installer — native, user-space, no admin.
+ * Boost GX6 Windows installer (formerly GX6 Turbo — same app, new
+ * name; install dir, registry key and gx6-turbo shim unchanged so
+ * upgrades replace the old install) — native, user-space, no admin.
  * Created by GeniusX6 (Adhip Pandey). MIT licence.
  *
  * Installs to %LOCALAPPDATA%\GX6\Turbo, adds a gx6-turbo.cmd shim in
@@ -20,7 +22,7 @@
 #include "payload.h"
 
 #ifndef GX6_VERSION
-#define GX6_VERSION "1.2.0"
+#define GX6_VERSION "1.3.0"
 #endif
 
 static int g_silent = 0;
@@ -91,7 +93,7 @@ static void write_uninstall_entry(const char *installDir) {
                         NULL, &key, NULL) != ERROR_SUCCESS)
         return;
     char buf[MAX_PATH * 2];
-    set_reg_str(key, "DisplayName", "GX6 Turbo");
+    set_reg_str(key, "DisplayName", "Boost GX6");
     set_reg_str(key, "DisplayVersion", GX6_VERSION);
     set_reg_str(key, "Publisher", "GeniusX6 (Adhip Pandey)");
     set_reg_str(key, "InstallLocation", installDir);
@@ -120,7 +122,7 @@ int main(int argc, char **argv) {
         else if (strcmp(argv[i], "--dir") == 0 && i + 1 < argc)
             snprintf(installDir, sizeof(installDir), "%s", argv[++i]);
         else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "/?") == 0) {
-            printf("GX6 Turbo %s installer\n"
+            printf("Boost GX6 %s installer\n"
                    "Created by GeniusX6 (Adhip Pandey).\n"
                    "Usage: setup.exe [--silent] [--dir PATH]\n"
                    "Default install dir: %%LOCALAPPDATA%%\\GX6\\Turbo (no admin)\n",
@@ -137,7 +139,8 @@ int main(int argc, char **argv) {
         snprintf(installDir, sizeof(installDir), "%s\\GX6\\Turbo", local);
     }
 
-    printf("GX6 Turbo %s\nCreated by GeniusX6 (Adhip Pandey).\n"
+    printf("Boost GX6 %s (formerly GX6 Turbo)\n"
+           "Created by GeniusX6 (Adhip Pandey).\n"
            "Run a bigger LLM on the GPU you already own.\n\n"
            "Installing to: %s\n", GX6_VERSION, installDir);
 
@@ -178,7 +181,7 @@ int main(int argc, char **argv) {
     /* Uninstaller script: PATH cleanup + registry + delayed self-delete. */
     char uninst[4096];
     snprintf(uninst, sizeof(uninst),
-        "# GX6 Turbo uninstaller. Created by GeniusX6 (Adhip Pandey).\r\n"
+        "# Boost GX6 uninstaller. Created by GeniusX6 (Adhip Pandey).\r\n"
         "$Bin = \"%s\"\r\n"
         "$Dir = \"%s\"\r\n"
         "$p = [Environment]::GetEnvironmentVariable('Path','User')\r\n"
@@ -186,7 +189,7 @@ int main(int argc, char **argv) {
         " [Environment]::SetEnvironmentVariable('Path', $n, 'User') }\r\n"
         "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\GX6Turbo'"
         " -Recurse -Force -ErrorAction SilentlyContinue\r\n"
-        "Write-Host 'GX6 Turbo uninstalled. Open a new terminal for PATH changes.'\r\n"
+        "Write-Host 'Boost GX6 uninstalled. Open a new terminal for PATH changes.'\r\n"
         "Start-Process cmd -ArgumentList '/c', \"timeout /t 2 >nul & rmdir /s /q `\"$Dir`\"\""
         " -WindowStyle Hidden\r\n",
         binDir, installDir);
@@ -207,12 +210,12 @@ int main(int argc, char **argv) {
                "https://www.python.org/downloads/ (tick 'Add python.exe "
                "to PATH'), then gx6-turbo will work.\n");
 
-    printf("\nGX6 Turbo installed.\n"
+    printf("\nBoost GX6 installed (command unchanged: gx6-turbo).\n"
            "Open a NEW terminal, then try:\n"
            "  gx6-turbo explain\n"
            "  gx6-turbo profile\n"
            "  gx6-turbo plan --model qwen3:30b-a3b\n"
-           "Uninstall any time from Settings > Apps > GX6 Turbo.\n");
+           "Uninstall any time from Settings > Apps > Boost GX6.\n");
 
     if (!g_silent) {
         printf("\nPress Enter to finish...");

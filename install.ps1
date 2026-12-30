@@ -1,4 +1,6 @@
-# GX6 Turbo installer for Windows — user-space only, no admin, deletes nothing.
+# Boost GX6 1.3.0 installer for Windows (formerly GX6 Turbo — same app,
+# new name; command gx6-turbo and install paths unchanged) —
+# user-space only, no admin, deletes nothing.
 # Created by GeniusX6 (Adhip Pandey).
 #
 # Works both ways:
@@ -6,6 +8,7 @@
 #   irm https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main/install.ps1 | iex
 # Safe to re-run: it just refreshes the same files and the launcher.
 $ErrorActionPreference = "Stop"
+$Version = "1.3.0"
 
 $Raw  = "https://raw.githubusercontent.com/Geniusx6techtips/gx6-turbo/main"
 $Src  = $PSScriptRoot
@@ -46,9 +49,11 @@ if ($UserPath -notlike "*$Bin*") {
     Write-Host "Added $Bin to your user PATH. Open a NEW terminal for it to take effect."
 }
 
-Write-Host "GX6 Turbo installed: $Shim"
+Write-Host "Boost GX6 $Version installed (formerly GX6 Turbo; command unchanged): $Shim"
 Write-Host "Try (in a new PowerShell window):"
+Write-Host "  gx6-turbo gui        (desktop window)"
 Write-Host "  gx6-turbo explain"
+Write-Host "  gx6-turbo about"
 Write-Host "  gx6-turbo check-update"
 Write-Host "  gx6-turbo profile"
 Write-Host "  gx6-turbo plan --model qwen3:30b-a3b"

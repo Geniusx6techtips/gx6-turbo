@@ -1,6 +1,13 @@
-# GX6 Turbo — releasing a new version
+# Boost GX6 — releasing a new version
 
 Created by GeniusX6 (Adhip Pandey). Free and unlimited.
+
+Display name is **Boost GX6** (formerly GX6 Turbo, renamed in
+v1.3.0 — same app). Release titles say Boost GX6. The repository
+(`Geniusx6techtips/gx6-turbo`), the `gx6-turbo` command, the package
+name and the installer asset filenames below are **fixed identifiers
+and must not be renamed** — the updater and installed copies depend
+on them.
 
 This is the exact, repeatable release process. Since v1.2.0 the
 built-in updater reads GitHub Releases
@@ -77,7 +84,8 @@ packaging/build-exe.sh X.Y.Z   # -> dist/gx6-turbo-X.Y.Z-setup.exe
   The `.exe` is not code-signed; say so in the release notes
   (SmartScreen may warn) and label Windows untested until it has
   actually been run on a real Windows machine.
-- Asset names are fixed — the updater picks by name:
+- Asset names are fixed — the updater picks by name (display name
+  Boost GX6 does not change them):
   `gx6-turbo_X.Y.Z_all.deb` (Linux) and
   `gx6-turbo-X.Y.Z-setup.exe` (Windows). Do not rename them.
 
@@ -108,7 +116,7 @@ step 7). Credit is GeniusX6 (Adhip Pandey) only.
 ## 7. Create the GitHub release
 
 - Tag: `vX.Y.Z` (the updater parses the version from the tag)
-- Title: `GX6 Turbo vX.Y.Z — Linux + Windows`
+- Title: `Boost GX6 vX.Y.Z — Linux + Windows`
 - Notes: the contents of `RELEASE-vX.Y.md`
 - Attach exactly: `gx6-turbo_X.Y.Z_all.deb`,
   `gx6-turbo-X.Y.Z-setup.exe`, `SHA256SUMS.txt`
@@ -121,7 +129,7 @@ gh release create vX.Y.Z \
   dist/gx6-turbo_X.Y.Z_all.deb \
   dist/gx6-turbo-X.Y.Z-setup.exe \
   dist/SHA256SUMS.txt \
-  --title "GX6 Turbo vX.Y.Z — Linux + Windows" \
+  --title "Boost GX6 vX.Y.Z — Linux + Windows" \
   --notes-file RELEASE-vX.Y.md
 ```
 
